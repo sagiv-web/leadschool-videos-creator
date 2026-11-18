@@ -361,7 +361,8 @@ ipcMain.handle('open-url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExt
 
 // ---------- הפעלה ----------
 // עותק אחד בלבד: פתיחה נוספת מציגה את החלון הקיים (במקום עותק נסתר ברקע)
-if (!app.requestSingleInstanceLock()) {
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => showControl());
@@ -374,6 +375,7 @@ function showControl() {
   app.focus({ steal: true });
 }
 app.whenReady().then(() => {
+  if (!gotLock) return;
   console.log('ready', app.getVersion());
   createControl();
   createBubble();
