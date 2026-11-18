@@ -49,22 +49,13 @@ if [ ! -x node_modules/ffmpeg-static/ffmpeg ]; then
   node node_modules/ffmpeg-static/install.js
 fi
 
-# 3. פתיחה דרך LaunchServices – כך מק משייך את ההרשאות לתוכנה עצמה ולא לקיצור.
-#    אם התוכנה כבר פתוחה – מק פשוט מציג אותה.
-ELECTRON_APP="$DIR/node_modules/electron/dist/Electron.app"
-echo "version $(git log -1 --format=%h 2>/dev/null) | electron: $(ls -d "$ELECTRON_APP" 2>&1)"
-echo "running before: $(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')"
-if ! open -a "$ELECTRON_APP" --args "$DIR"; then
-  echo "open failed – starting directly"
-  nohup "$ELECTRON_APP/Contents/MacOS/Electron" "$DIR" >>"$LOG" 2>&1 &
+# 3. פתיחה ישירה של ה-Electron של התוכנה.
+#    (לא דרך "open -a": אם מותקן במחשב Electron אחר – מק עלול לפתוח אותו במקום)
+ELECTRON_BIN="$DIR/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+echo "version $(git log -1 --format=%h 2>/dev/null)"
+if pgrep -f "$ELECTRON_BIN" >/dev/null; then
+  echo "already running – the app will show its window"
 fi
-sleep 4
-RUNNING=$(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')
-echo "running after: $RUNNING"
-# גיבוי: אם התוכנה לא נשארה פתוחה – מפעילים ישירות ושומרים כל הודעה ביומן
-if [ -z "$RUNNING" ]; then
-  echo "--- direct start ---"
-  nohup "$ELECTRON_APP/Contents/MacOS/Electron" "$DIR" >>"$LOG" 2>&1 &
-  sleep 6
-  echo "running after direct: $(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')"
-fi
+nohup "$ELECTRON_BIN" "$DIR" >>"$LOG" 2>&1 &
+sleep 5
+echo "running after: $(pgrep -f "$ELECTRON_BIN" | tr '\n' ' ')"
