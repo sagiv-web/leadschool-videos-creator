@@ -38,6 +38,10 @@ else
 fi
 cd "$DEST"
 npm install --no-audit --no-fund
+# npm חדש חוסם סקריפטי התקנה – מורידים את Electron ו-ffmpeg ישירות
+FW="node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+[ -e "$FW" ] || { rm -rf node_modules/electron/dist; node node_modules/electron/install.js; }
+[ -x node_modules/ffmpeg-static/ffmpeg ] || node node_modules/ffmpeg-static/install.js
 shasum package-lock.json | cut -d' ' -f1 > .lock-hash
 chmod +x launch.sh
 

@@ -14,17 +14,22 @@ git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 pull --ff-only --quiet ||
 AFTER=$(git rev-parse HEAD 2>/dev/null)
 [ "$BEFORE" != "$AFTER" ] && echo "$AFTER" > "$DIR/.just-updated"
 
-# 2א. תיקון עצמי: אם Electron הורד חלקית (חסר ה-Framework) – מורידים אותו מחדש
-FW="$DIR/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
-if [ -d node_modules ] && [ ! -e "$FW" ]; then
-  echo "electron broken – reinstalling"
-  rm -rf "$HOME/Library/Caches/electron" node_modules/electron && npm install --no-audit --no-fund
-fi
-
 # 2. אם הרכיבים השתנו – מתקינים מחדש (נדיר)
 LOCK_HASH=$(shasum package-lock.json 2>/dev/null | cut -d' ' -f1)
 if [ ! -d node_modules ] || [ "$LOCK_HASH" != "$(cat .lock-hash 2>/dev/null)" ]; then
   npm install --no-audit --no-fund && echo "$LOCK_HASH" > .lock-hash
+fi
+
+# 2ב. גרסאות חדשות של npm חוסמות סקריפטי התקנה – לכן מורידים את Electron ו-ffmpeg בעצמנו אם חסרים
+FW="$DIR/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+if [ ! -e "$FW" ]; then
+  echo "electron missing – downloading"
+  rm -rf node_modules/electron/dist "$HOME/Library/Caches/electron"
+  node node_modules/electron/install.js
+fi
+if [ ! -x node_modules/ffmpeg-static/ffmpeg ]; then
+  echo "ffmpeg missing – downloading"
+  node node_modules/ffmpeg-static/install.js
 fi
 
 # 3. פתיחה דרך LaunchServices – כך מק משייך את ההרשאות לתוכנה עצמה ולא לקיצור.
