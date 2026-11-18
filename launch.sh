@@ -18,7 +18,7 @@ AFTER=$(git rev-parse HEAD 2>/dev/null)
 FW="$DIR/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
 if [ -d node_modules ] && [ ! -e "$FW" ]; then
   echo "electron broken – reinstalling"
-  rm -rf node_modules/electron && npm install --no-audit --no-fund
+  rm -rf "$HOME/Library/Caches/electron" node_modules/electron && npm install --no-audit --no-fund
 fi
 
 # 2. אם הרכיבים השתנו – מתקינים מחדש (נדיר)
