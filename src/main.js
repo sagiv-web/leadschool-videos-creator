@@ -248,7 +248,7 @@ ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
   fs.rmSync(raw, { force: true });
   // עריכה אוטומטית: ניקוי שקטים לפני פתיחת העורך, והשאר ברקע
   send('ניקוי שקטים אוטומטי', 0.5);
-  try { await pipeline.prepare(dir, out); } catch (err) { console.warn('prepare failed', err); }
+  try { await pipeline.prepare(dir, out, mode); } catch (err) { console.warn('prepare failed', err); }
   send('done', 1);
   openEditor({ dir, video: out });
   pipeline.run({ dir, video: out, mode, layout, title, speaker: settings.speaker, notify: notifyEditors })
@@ -288,7 +288,7 @@ ipcMain.handle('auto:start', async (e, { mode, title, layout }) => {
   if (pipeline.getStatus(video)?.running) return false;
   win.__target.ask = false;
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, mode, layout, source: video }, null, 2));
-  await pipeline.prepare(dir, video);
+  await pipeline.prepare(dir, video, mode);
   pipeline.run({ dir, video, mode, layout, title, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error('pipeline', err));
   return true;
 });

@@ -29,6 +29,27 @@ function clipRanges(ranges, a, b) {
   return out;
 }
 
+// מחסיר רשימת קטעים [[s,e]] מתוך טווחים שמורים
+function subtractRanges(ranges, cuts) {
+  let out = ranges.map((r) => [...r]);
+  for (const [cs, ce] of cuts) {
+    const next = [];
+    for (const [s, e] of out) {
+      if (ce <= s || cs >= e) { next.push([s, e]); continue; }
+      if (cs > s) next.push([s, cs]);
+      if (ce < e) next.push([ce, e]);
+    }
+    out = next;
+  }
+  return out.filter(([s, e]) => e - s > 0.12);
+}
+
+// מילות מילוי בעברית/אנגלית ("אממ", "אהה"...)
+const FILLER = /^(א+ה+|אה+ם+|א+מ+|מ+|הממ+|אום+|eh+|uh+|um+|hmm+)[,.!?…]*$/i;
+function fillerCuts(words) {
+  return words.filter((w) => FILLER.test(w.w.trim())).map((w) => [w.s - 0.03, w.e + 0.03]);
+}
+
 // ---------- חלוקת מילים לכתוביות (עד 4 מילים / 20 תווים, בלי מילה יתומה) ----------
 function balancedSplit(words) {
   const len = (ws) => ws.map((w) => w.w).join(' ').length;
@@ -52,13 +73,14 @@ function buildCaptions(words, ranges) {
   for (const w of words) {
     const s = map(w.s), e = map(w.e);
     if (s == null && e == null) continue;
+    if (FILLER.test(w.w.trim())) continue; // מילת מילוי – לא מופיעה בכתוביות
     mapped.push({ w: w.w, s: s ?? e, e: e ?? s });
   }
   // מטבע/אחוז אחרי מספר נשארים צמודים אליו ("1,500 ₪" לא נשבר בין שתי כתוביות)
   for (let i = mapped.length - 1; i > 0; i--) {
     const w = mapped[i], prev = mapped[i - 1];
     if (/^(₪|%|שקלים|שקל|ש"ח|ש״ח)[,.!?]?$/.test(w.w) && /\d$/.test(prev.w)) {
-      prev.w += /^%/.test(w.w) ? w.w : ' ₪' + w.w.replace(/^[^,.!?]+/, '');
+      prev.w += /^%/.test(w.w) ? w.w : '\u00a0₪' + w.w.replace(/^[^,.!?]+/, '');
       prev.e = w.e;
       mapped.splice(i, 1);
     }
@@ -83,6 +105,7 @@ function buildCaptions(words, ranges) {
   const caps = chunks.map(({ ws }) => ({
     s: ws[0].s, e: ws[ws.length - 1].e,
     text: ws.map((w) => w.w).join(' ').replace(/[,.]+$/, ''),
+    words: ws.map((w) => ({ s: +w.s.toFixed(3), e: +w.e.toFixed(3) })), // להדגשת המילה הנאמרת
   }));
   for (let i = 0; i < caps.length; i++) {
     const c = caps[i];
@@ -103,29 +126,52 @@ const assTime = (t) => {
 const RLM = '\u200f';
 const assText = (s) => RLM + s.replace(/[{}\\]/g, '').replace(/\n/g, ' ') + RLM;
 
+// Encoding=-1: זיהוי אוטומטי של כיוון הטקסט (ימין-לשמאל) – חובה כשיש תגיות צבע באמצע שורה עברית
+// "אזורים בטוחים" באינסטגרם/טיקטוק: ~14% למעלה, ~35% למטה ו-~15% מימין מכוסים בממשק.
+// לכן הכותרת יורדת מעט, הכתוביות עולות, ושוליים ימניים רחבים יותר.
+const HIGHLIGHT = '&H000AD6FF&'; // צהוב (#FFD60A, בפורמט BGR של ASS) למילה הנאמרת עכשיו
+const SPLIT_TOP = 880;           // גובה המצלמה בפריסת "אני + מסך"
+const SPLIT_SCREEN_Y = 900;      // איפה מתחיל המסך בפריסה הזו
+
 function buildAss({ captions, title, duration, layout }) {
-  // מיקום הכתוביות לפי הפריסה
-  const subMargin = layout === 'split' ? 760 : layout === 'screen' ? 470 : 560;
+  const subMargin = layout === 'split' ? 1920 - SPLIT_TOP + 10 : 720;
   const lines = [
     '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Sub,Heebo900,104,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,7,3,2,60,60,${subMargin},177`,
-    'Style: Title,Heebo800,74,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,3,24,0,8,60,60,200,177',
+    `Style: Sub,Heebo900,104,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,7,3,2,90,150,${subMargin},-1`,
+    'Style: Title,Heebo800,74,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,3,24,0,8,90,150,290,-1',
     '', '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
   const t = (title || []).map((x) => assText(x || '').trim()).filter(Boolean);
   if (t.length) lines.push(`Dialogue: 1,${assTime(0)},${assTime(duration)},Title,,0,0,0,,${t.join('\\N')}`);
+  const POP = '{\\fscx85\\fscy85\\t(0,80,\\fscx100\\fscy100)}';
+  const clean = (x) => x.replace(/[{}\\]/g, '');
   for (const c of captions) {
-    lines.push(`Dialogue: 0,${assTime(c.s)},${assTime(c.e)},Sub,,0,0,0,,{\\fscx85\\fscy85\\t(0,80,\\fscx100\\fscy100)}${assText(c.text)}`);
+    const tokens = c.text.split(' ').filter(Boolean);
+    // הדגשת מילה – רק אם מספר המילים לא השתנה בעריכה ידנית
+    if (c.words && c.words.length === tokens.length && tokens.length > 1) {
+      for (let i = 0; i < tokens.length; i++) {
+        const s0 = i === 0 ? c.s : Math.max(c.s, c.words[i].s);
+        const e0 = i === tokens.length - 1 ? c.e : Math.min(c.e, c.words[i + 1].s);
+        if (e0 - s0 < 0.02) continue;
+        // כל מילה עם תגית צבע משלה: מנוע הכתוביות מסדר כל קטע בנפרד, וקטע של כמה מילים היה מתהפך
+        const txt = tokens.map((tk, j) => `{\\c${j === i ? HIGHLIGHT : '&HFFFFFF&'}}${clean(tk)}`).join(' ');
+        lines.push(`Dialogue: 0,${assTime(s0)},${assTime(e0)},Sub,,0,0,0,,${i === 0 ? POP : ''}${RLM}${txt}${RLM}`);
+      }
+    } else {
+      lines.push(`Dialogue: 0,${assTime(c.s)},${assTime(c.e)},Sub,,0,0,0,,${POP}${assText(c.text)}`);
+    }
   }
   return lines.join('\n') + '\n';
 }
 
-// ---------- זומים קופצניים ----------
-// מתחלפים בין 100% ל-112% בכל חיתוך, ובמשפטים ארוכים גם כל ~4 שניות (בתחילת כתובית)
-const PUNCH = 1.12;
+// ---------- זומים מגוונים ----------
+// בכל חיתוך (וכל ~4 שניות בקטע ארוך) רמת הזום מתחלפת במחזור לא צפוי, ובתוך כל קטע יש התקרבות איטית
+// ("Ken Burns") – כך שהתמונה תמיד חיה, בלי תבנית שהמוח מזהה.
+const LEVELS = [1.0, 1.12, 1.04, 1.16];
+const PUSH = 0.035; // התקרבות איטית בתוך כל קטע
 function punchIntervals(ranges, captions) {
   const total = ranges.reduce((a, [s, e]) => a + e - s, 0);
   const cuts = [];
@@ -135,38 +181,44 @@ function punchIntervals(ranges, captions) {
   const starts = captions.map((c) => c.s);
   let last = 0;
   for (const c of cuts.slice(0, -1)) {
-    // בתוך קטע ארוך – נקודות החלפה נוספות בתחילת כתוביות
     for (const s of starts) if (s > last + 4 && s < c - 1.5) { points.push(s); last = s; }
     if (c - last > 1.2) { points.push(c); last = c; }
   }
   for (const s of starts) if (s > last + 4 && s < total - 1.5) { points.push(s); last = s; }
   points.push(total);
-  const zoomed = [];
-  for (let i = 1; i < points.length - 1; i += 2) zoomed.push([points[i], points[i + 1]]);
-  return zoomed;
+  const segs = [];
+  for (let i = 0; i < points.length - 1; i++) segs.push([points[i], points[i + 1], LEVELS[i % LEVELS.length]]);
+  return segs;
 }
-// מחזיר חלקי גרף לזום קופצני ממורכז (או [] אם כבוי)
-function punchGraph(zoomed, W, H, inL, outL) {
-  if (!zoomed.length) return [];
-  const z = `(1+${(PUNCH - 1).toFixed(2)}*(${zoomed.map(([a, b]) => `between(t,${a.toFixed(3)},${b.toFixed(3)})`).join('+')}))`;
+function punchGraph(segs, W, H, inL, outL) {
+  if (!segs.length) return [];
+  const z = `(${segs.map(([a, b, lv]) => `gte(t,${a.toFixed(3)})*lt(t,${b.toFixed(3)})*(${lv}+${PUSH}*(t-${a.toFixed(3)})/${Math.max(0.1, b - a).toFixed(3)})`).join('+')}+gte(t,${segs[segs.length - 1][1].toFixed(3)}))`;
   return require('./zoom').zoomGraph({ inL, outL, W, H, z });
 }
-// מוסיף לגרף שלב עם זום (אם יש) – מחזיר את התווית שממנה ממשיכים
-function withPunch(g, chain, zoomed, W, H, outL) {
-  const parts = punchGraph(zoomed, W, H, outL + 'p', outL);
+function withPunch(g, chain, segs, W, H, outL) {
+  const parts = punchGraph(segs, W, H, outL + 'p', outL);
   if (!parts.length) { g.push(`${chain}[${outL}]`); return; }
   g.push(`${chain}[${outL}p]`);
   g.push(...parts);
 }
 
-// פס התקדמות לבן בתחתית
-// מסלול כהה קבוע + פס לבן שנכנס משמאל לימין לפי הזמן (overlay מחושב בכל פריים)
-const barTrack = 'drawbox=x=0:y=1906:w=1080:h=14:color=black@0.35:t=fill';
-const barFill = (total) => `color=c=white:s=1080x14:r=30:d=${(total + 1).toFixed(2)}[barsrc]`;
-const barOverlay = (total) => `overlay=x='-w+w*t/${total.toFixed(3)}':y=1906:shortest=1`;
+// פס התקדמות דק בקצה העליון (התחתית מכוסה בממשק של אינסטגרם/טיקטוק)
+const barTrack = 'drawbox=x=0:y=0:w=1080:h=10:color=black@0.35:t=fill';
+const barFill = (total) => `color=c=white:s=1080x10:r=30:d=${(total + 1).toFixed(2)}[barsrc]`;
+const barOverlay = (total) => `overlay=x='-w+w*t/${total.toFixed(3)}':y=0:shortest=1`;
+
+// מעבר סאונד רך (10ms) בכל נקודת חיתוך – בלי "קליקים"
+function cutFades(ranges) {
+  const cuts = [];
+  let acc = 0;
+  for (const [s, e] of ranges.slice(0, -1)) { acc += e - s; cuts.push(acc); }
+  if (!cuts.length) return '';
+  const env = cuts.reduce((ex, c) => `min(${ex},abs(t-${c.toFixed(4)})/0.01)`, '1');
+  return `,aformat=channel_layouts=mono,aeval=exprs='val(0)*${env}':channel_layout=mono`;
+}
 
 // ---------- רינדור ----------
-// layout: 'cam' (רק מצלמה), 'split' (מצלמה למעלה + מסך למטה), 'screen' (רק מסך)
+// layout: 'cam' (רק מצלמה), 'split' (מצלמה למעלה + מסך למטה), 'screen' (רק מסך / סרטון מהטלפון)
 async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true }) {
   if (!camera || !fs.existsSync(camera)) layout = 'screen';
   const total = ranges.reduce((a, [s, e]) => a + e - s, 0);
@@ -178,21 +230,21 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   const ass = path.join(tmp, 'subs.ass');
   fs.writeFileSync(ass, buildAss({ captions, title, duration: total, layout }));
 
-  const zoomed = punch ? punchIntervals(ranges, captions) : [];
+  const segs = punch ? punchIntervals(ranges, captions) : [];
   const g = [];
   if (layout === 'cam') {
-    withPunch(g, `[1:v]${sel},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1`, zoomed, 1080, 1920, 'base');
+    withPunch(g, `[1:v]${sel},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1`, segs, 1080, 1920, 'base');
   } else if (layout === 'split') {
-    withPunch(g, `[1:v]${sel},scale=1080:1000:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1000,setsar=1`, zoomed, 1080, 1000, 'top');
+    withPunch(g, `[1:v]${sel},scale=1080:${SPLIT_TOP}:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:${SPLIT_TOP},setsar=1`, segs, 1080, SPLIT_TOP, 'top');
     g.push(`[0:v]${sel},scale=1080:-2:flags=lanczos,setsar=1[scr]`);
     g.push(`color=c=black:s=1080x1920:r=30[bg]`);
     g.push(`[bg][top]overlay=0:0:shortest=1[b1]`);
-    g.push(`[b1][scr]overlay=0:1200:shortest=1[base]`);
+    g.push(`[b1][scr]overlay=0:${SPLIT_SCREEN_Y}:shortest=1[base]`);
   } else {
     g.push(`[0:v]${sel},split[a][b]`);
     g.push(`[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:5,eq=brightness=-0.12,setsar=1[bg]`);
     g.push(`[b]scale=1080:-2:flags=lanczos,setsar=1[fg]`);
-    withPunch(g, `[bg][fg]overlay=0:(H-h)/2`, zoomed, 1080, 1920, 'base');
+    withPunch(g, `[bg][fg]overlay=0:(H-h)/2`, segs, 1080, 1920, 'base');
   }
   if (bar) {
     g.push(barFill(total));
@@ -201,7 +253,7 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   }
   g.push(`[${bar ? 'base2' : 'base'}]ass=filename='${ass}':fontsdir='${FONTS}',format=yuv420p[v]`);
   const fx = await audio.chain(screen, expr, { I: -14, TP: -1.5, LRA: 7 });
-  g.push(`[0:a]aselect='${expr}',asetpts=N/SR/TB,${fx},afade=t=in:d=0.05,pan=stereo|c0=c0|c1=c0[a]`);
+  g.push(`[0:a]aselect='${expr}',asetpts=N/SR/TB${cutFades(ranges)},${fx},afade=t=in:d=0.05,pan=stereo|c0=c0|c1=c0[a]`);
   const script = path.join(tmp, 'graph.txt');
   fs.writeFileSync(script, g.join(';\n'));
 
@@ -217,4 +269,4 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   return out;
 }
 
-module.exports = { punchIntervals, makeMapper, clipRanges, buildCaptions, buildAss, renderReel };
+module.exports = { punchIntervals, makeMapper, clipRanges, subtractRanges, fillerCuts, buildCaptions, buildAss, renderReel };

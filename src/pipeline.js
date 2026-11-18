@@ -15,11 +15,25 @@ async function zoomInfo(dir, video) {
     const { aspect, samples } = JSON.parse(fs.readFileSync(f, 'utf8'));
     const segs = zoom.detect(samples, aspect);
     const d = await ff.dimensions(video);
-    return { segs, filter: d && segs.length ? { segs, w: d.w, h: d.h } : null };
+    // גודל הפלט: עד 1920 רוחב, באותו יחס כמו המקור
+    const w = d ? Math.min(1920, d.w) : 1920;
+    const h = d ? 2 * Math.round((w * d.h / d.w) / 2) : 1080;
+    return { segs, filter: d && segs.length ? { segs, w, h } : null };
   } catch (_) { return { segs: [], filter: null }; }
 }
 
 const SILENCE = { noiseDb: -35, minDur: 0.8, pad: 0.2 };
+// ברילס החיתוכים צפופים הרבה יותר ("jump cuts"): כל הפסקה מעל 0.35 שנ' נחתכת, עם מרווח נשימה קטן
+const REEL_SILENCE = { noiseDb: -40, minDur: 0.35, pad: 0.08 };
+
+// מהדק טווחים לרילס: מסיר גם הפסקות קצרות בתוך החלון (לרילס מתוך שיעור)
+async function tighten(video, ranges) {
+  if (!ranges.length) return ranges;
+  const a = ranges[0][0], b = ranges[ranges.length - 1][1];
+  const list = await ff.silencesWindow(video, a, b, { ...REEL_SILENCE, pre: audio.detectPre() }).catch(() => []);
+  const cuts = list.map(([s, e]) => [s <= a + 0.05 ? s : s + REEL_SILENCE.pad, e >= b - 0.05 ? e : e - REEL_SILENCE.pad]).filter(([s, e]) => e - s > 0.15);
+  return reels.subtractRanges(ranges, cuts);
+}
 const statuses = new Map(); // video -> status
 
 const sanitize = (s) => (s || '').replace(/[\/\\:*?"<>|]/g, '-').trim().slice(0, 60);
@@ -48,12 +62,12 @@ function fixText(text, speaker) {
   return t;
 }
 
-function keptFromSilences(list, D) {
+function keptFromSilences(list, D, pad = SILENCE.pad) {
   const out = [];
   let t = 0;
   for (const [s, e] of list) {
-    const a = s <= 0.05 ? 0 : s + SILENCE.pad;
-    const b = e >= D - 0.05 ? D : e - SILENCE.pad;
+    const a = s <= 0.05 ? 0 : s + pad;
+    const b = e >= D - 0.05 ? D : e - pad;
     if (b - a <= 0.15) continue;
     if (a > t) out.push([t, a]);
     t = b;
@@ -115,13 +129,14 @@ function newStatus(video, steps, notify) {
 }
 
 // ---------- שלב 1: ניקוי שקטים (לפני פתיחת העורך) ----------
-async function prepare(dir, video) {
+async function prepare(dir, video, mode = 'course') {
+  const P = mode === 'reel' ? REEL_SILENCE : SILENCE;
   const D = await ff.duration(video);
-  const list = await ff.silences(video, { ...SILENCE, pre: audio.detectPre() });
-  const kept = keptFromSilences(list, D);
+  const list = await ff.silences(video, { ...P, pre: audio.detectPre() });
+  const kept = keptFromSilences(list, D, P.pad);
   fs.writeFileSync(projectFile(dir, video), JSON.stringify({
     segs: segsFromKept(kept, D),
-    settings: { noise: SILENCE.noiseDb, minDur: SILENCE.minDur, pad: SILENCE.pad, enhance: true },
+    settings: { noise: P.noiseDb, minDur: P.minDur, pad: P.pad, enhance: true },
   }));
 }
 
@@ -140,6 +155,8 @@ async function transcribeStep(s, video, window) {
 // ---------- רילס: בנייה, שמירת פרויקט לעריכה, ורינדור מחדש ----------
 async function buildReel({ s, id, dir, video, ranges, words, title, layout, speaker }) {
   const camera = fs.existsSync(path.join(dir, 'camera.mp4')) ? path.join(dir, 'camera.mp4') : null;
+  // מסירים מילות מילוי ("אממ", "אהה") מהסרטון עצמו – לא רק מהכתוביות
+  if (words) ranges = reels.subtractRanges(ranges, reels.fillerCuts(words));
   const captions = (words ? reels.buildCaptions(words, ranges) : []).map((c) => ({ ...c, text: fixText(c.text, speaker) }));
   const t = splitTitle(title);
   const reelDir = path.join(dir, 'reels');
@@ -209,8 +226,9 @@ async function run({ dir, video, mode, layout, title, speaker, notify }) {
 async function reelFromEditor({ dir, video, window, title, layout, speaker, notify }) {
   const D = await ff.duration(video);
   const kept = keptFromProject(dir, video, D);
-  const ranges = window ? reels.clipRanges(kept, window[0], window[1]) : kept;
+  let ranges = window ? reels.clipRanges(kept, window[0], window[1]) : kept;
   const s = newStatus(video, [['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'בניית הרילס']], notify);
+  ranges = await tighten(video, ranges); // חיתוכים צפופים בסגנון רילס
   if (!ranges.length) { s.fail('reel', new Error('הקטע שסימנת ריק (כולו מסומן למחיקה)')); s.finish(); return; }
   let words = null;
   try {

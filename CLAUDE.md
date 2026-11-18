@@ -15,14 +15,16 @@ Personal macOS (Apple Silicon M1) Electron app for Sagiv (שגיב): records scr
 - `control.html/js` – recorder UI. Pressing record asks **שיעור לקורס / רילס** (reel: 2-line title + layout cam/split).
 - `editor.html/js` – timeline editor (waveform, cut/delete, silence removal, undo), auto-edit status panel, reel creation from selection, caption/title editor modal. Opening an existing video asks course/reel and runs the same pipeline; outputs go to `<name> - עריכה/` next to the source.
 - `pipeline.js` – automatic editing after recording: silence detection (on RNNoise-denoised audio) → course: export final with audio enhancement + cursor zoom; reel: local transcription → captions → render.
-- `reels.js` – 1080x1920 reel render: layouts cam/split/screen, punch zooms (100↔112%), progress bar, ASS captions.
+- `reels.js` – 1080x1920 reel render: layouts cam/split/screen, varied punch zooms (cycle 1.0/1.12/1.04/1.16 + slow push-in), thin progress bar at the top edge, ASS captions with the spoken word highlighted in yellow, 10 ms audio fades at every cut, filler-word removal (אממ/אהה).
+- Reels use tight jump cuts (`REEL_SILENCE` in pipeline.js: pauses > 0.35 s removed, 0.08 s pad); lessons keep 0.8 s / 0.2 s.
+- Safe zones (IG/TikTok UI covers ~14% top, ~35% bottom, ~15% right): title MarginV 290, captions MarginV 720 (split: at the camera/screen seam), MarginL/R 90/150.
 - `audio.js` – voice chain: highpass, RNNoise (`src/models/sh.rnnn`), gate, EQ, de-esser, compressor, limiter, two-pass linear loudnorm (−14 LUFS reels, −16 course).
-- `zoom.js` – cursor-dwell detection + zoom graph. Use scale(eval=frame)+**overlay** on a fixed canvas; `crop` does not follow mid-stream size changes (it zoomed to the top-left corner).
+- `zoom.js` – cursor-dwell detection (×1.8, smootherstep in/out, virtual camera that follows the cursor with a dead zone) + zoom graph. Recordings are kept at native resolution (≤3456 wide) so zooms stay sharp; the course export is scaled to ≤1920. Use scale(eval=frame)+**overlay** on a fixed canvas; `crop` does not follow mid-stream size changes (it zoomed to the top-left corner).
 - `whisper.js` – local Hebrew transcription with Homebrew `whisper-cli` + ivrit-ai ggml model in `~/Library/Application Support/Leadschool Videos Creator/models/ggml-he.bin`.
 - `ffmpeg.js` – ffmpeg helpers (h264_videotoolbox with libx264 fallback).
 
 ## Reel house style (from his sagiv-reels-edit skill)
-Heebo 900 captions (white, black outline, pop-in `\fscx85\fscy85\t(0,80,\fscx100\fscy100)`), Heebo 800 title on a black box at the top, max 4 words / 20 chars per caption, no 1-word orphans, numbers as digits with ₪ (kept attached to the number), spell his name שגיב (fix סגיב). Wrap each ASS line in RLM (U+200F) so Hebrew with numbers/₪ renders RTL. Output name: `שגיב - <title> - כתוביות.mp4`.
+Heebo 900 captions (white, black outline, pop-in `\fscx85\fscy85\t(0,80,\fscx100\fscy100)`), Heebo 800 title on a black box at the top, max 4 words / 20 chars per caption, no 1-word orphans, numbers as digits with ₪ (kept attached to the number), spell his name שגיב (fix סגיב). ASS styles use **Encoding -1** (auto base direction) – with 177/LTR, libass orders override-tag runs left-to-right and Hebrew words come out reversed. Keep each highlighted word as its own `{\c}` run. RLM (U+200F) wrapping is kept too; "1,500 ₪" is joined with a no-break space so it stays one token. Output name: `שגיב - <title> - כתוביות.mp4`.
 
 ## Testing in a Linux container
 `xvfb-run -a node_modules/.bin/electron --no-sandbox <test-script>` with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`; Hugging Face is unreachable there, so fake `whisper-cli` on PATH and put a dummy model in `~/.config/Electron/models/`. macOS-only parts (content protection, TCC permissions, VideoToolbox, the launcher) can only be verified on his Mac – say so.

@@ -80,7 +80,8 @@ async function convert(input, output, { onProgress, total } = {}) {
   const audio = await hasAudio(input);
   return encodeWithFallback((enc) => [
     '-fflags', '+genpts', '-i', input,
-    '-vf', "fps=30,scale='min(1920,iw)':-2:flags=lanczos",
+    // שומרים רזולוציה מקורית (עד 3456 – מסך Retina), כדי שזום לעכבר יישאר חד. הייצוא הסופי יורד ל-1080p
+    '-vf', "fps=30,scale='min(3456,iw)':-2:flags=lanczos",
     ...enc,
     ...(audio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
     '-movflags', '+faststart', output,
@@ -118,6 +119,22 @@ function peaks(file, buckets = 4000) {
 }
 
 // זיהוי קטעי שקט: מחזיר [[start,end],...]
+// זיהוי שקטים בחלון זמן בלבד (מהיר בשיעור ארוך). מחזיר זמנים מקוריים
+async function silencesWindow(file, a, b, opts = {}) {
+  const pre = opts.pre ? opts.pre + ',' : '';
+  const out = await run(['-ss', String(a), '-t', String(b - a), '-i', file, '-vn', '-af', `${pre}silencedetect=noise=${opts.noiseDb ?? -40}dB:d=${opts.minDur ?? 0.35}`, '-f', 'null', '-']);
+  const res = [];
+  let start = null;
+  for (const line of out.split('\n')) {
+    let m = /silence_start:\s*(-?[\d.]+)/.exec(line);
+    if (m) { start = Math.max(0, parseFloat(m[1])); continue; }
+    m = /silence_end:\s*([\d.]+)/.exec(line);
+    if (m && start != null) { res.push([start + a, parseFloat(m[1]) + a]); start = null; }
+  }
+  if (start != null) res.push([start + a, b]);
+  return res;
+}
+
 // pre: פילטר שרץ לפני הזיהוי (ניקוי רעשים) – כך גם בחדר רועש השקטים מזוהים נכון
 async function silences(file, { noiseDb = -35, minDur = 0.7, pre = '' } = {}) {
   const out = await run(['-i', file, '-vn', '-af', `${pre ? pre + ',' : ''}silencedetect=noise=${noiseDb}dB:d=${minDur}`, '-f', 'null', '-']);
@@ -140,7 +157,9 @@ async function exportCut(input, segments, output, { enhance = true, onProgress, 
   const expr = segments.map(([s, e]) => `between(t,${s.toFixed(3)},${e.toFixed(3)})`).join('+');
   const total = segments.reduce((a, [s, e]) => a + (e - s), 0);
   const zparts = zoom?.segs?.length ? require('./zoom').graph(zoom.segs, zoom.w, zoom.h, 'v0', 'vz') : [];
-  let graph = (zparts.length ? `[0:v]fps=30[v0];${zparts.join(';')};[vz]` : '[0:v]fps=30,') + `select='${expr}',setpts=N/30/TB,format=yuv420p[v]`;
+  // הפלט הסופי תמיד עד 1920 רוחב (הזום כבר מייצר בגודל הזה, ישירות מהמקור החד)
+  let graph = (zparts.length ? `[0:v]fps=30[v0];${zparts.join(';')};[vz]` : '[0:v]fps=30,') +
+    `select='${expr}',setpts=N/30/TB,scale='min(1920,iw)':-2:flags=lanczos,format=yuv420p[v]`;
   if (audio) {
     // שיפור קול: אותה שרשרת כמו ברילסים, מנורמל ל-16- LUFS (סטנדרט לקורסים/יוטיוב)
     const fx = enhance ? ',' + (await require('./audio').chain(input, expr, { I: -16, TP: -1.5, LRA: 11 })) : ',aresample=48000';
@@ -159,4 +178,4 @@ async function exportCut(input, segments, output, { enhance = true, onProgress, 
   }
 }
 
-module.exports = { FFMPEG, run, duration, dimensions, hasAudio, convert, peaks, silences, exportCut, encodeWithFallback };
+module.exports = { FFMPEG, run, duration, dimensions, hasAudio, convert, peaks, silences, silencesWindow, exportCut, encodeWithFallback };
