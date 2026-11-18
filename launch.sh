@@ -1,0 +1,24 @@
+#!/bin/bash
+# מפעיל את Course Recorder: מתעדכן אוטומטית מ-GitHub ואז פותח את התוכנה.
+# נקרא מהקיצור "Course Recorder" בתיקיית Applications.
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DIR" || exit 1
+LOG="$DIR/.launch.log"
+exec >"$LOG" 2>&1
+echo "launch $(date)"
+
+# 1. עדכון (אם אין אינטרנט – ממשיכים עם הגרסה הקיימת)
+BEFORE=$(git rev-parse HEAD 2>/dev/null)
+git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 pull --ff-only --quiet || echo "update skipped"
+AFTER=$(git rev-parse HEAD 2>/dev/null)
+[ "$BEFORE" != "$AFTER" ] && echo "$AFTER" > "$DIR/.just-updated"
+
+# 2. אם הרכיבים השתנו – מתקינים מחדש (נדיר)
+LOCK_HASH=$(shasum package-lock.json 2>/dev/null | cut -d' ' -f1)
+if [ ! -d node_modules ] || [ "$LOCK_HASH" != "$(cat .lock-hash 2>/dev/null)" ]; then
+  npm install --no-audit --no-fund && echo "$LOCK_HASH" > .lock-hash
+fi
+
+# 3. פתיחה דרך LaunchServices – כך מק משייך את ההרשאות לתוכנה עצמה ולא לקיצור
+open -n -a "$DIR/node_modules/electron/dist/Electron.app" --args "$DIR"

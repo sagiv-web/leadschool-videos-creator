@@ -1,0 +1,240 @@
+// העריכה האוטומטית – הכל רץ מקומית על המק, בלי שירותים בתשלום
+const fs = require('fs');
+const path = require('path');
+const ff = require('./ffmpeg');
+const whisper = require('./whisper');
+const reels = require('./reels');
+const audio = require('./audio');
+const zoom = require('./zoom');
+
+// זומים לעכבר מתוך cursor.json (נשמר בזמן הקלטת מסך)
+async function zoomInfo(dir, video) {
+  const f = path.join(dir, 'cursor.json');
+  if (!fs.existsSync(f)) return { segs: [], filter: null };
+  try {
+    const { aspect, samples } = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const segs = zoom.detect(samples, aspect);
+    const d = await ff.dimensions(video);
+    return { segs, filter: d && segs.length ? { segs, w: d.w, h: d.h } : null };
+  } catch (_) { return { segs: [], filter: null }; }
+}
+
+const SILENCE = { noiseDb: -35, minDur: 0.8, pad: 0.2 };
+const statuses = new Map(); // video -> status
+
+const sanitize = (s) => (s || '').replace(/[\/\\:*?"<>|]/g, '-').trim().slice(0, 60);
+// קובץ העריכה נשמר בתיקיית העבודה (בהקלטות של התוכנה – ליד הסרטון)
+const projectFile = (dir, video) => path.join(dir, path.basename(video).replace(/\.[^.]+$/, '') + '.project.json');
+
+function splitTitle(t) {
+  if (Array.isArray(t)) return t;
+  const parts = (t || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1) return parts.slice(0, 2);
+  const w = (t || '').split(/\s+/).filter(Boolean);
+  if (w.length < 3) return [w.join(' '), ''];
+  let best = 1, bestDiff = 1e9;
+  for (let i = 1; i < w.length; i++) {
+    const d = Math.abs(w.slice(0, i).join(' ').length - w.slice(i).join(' ').length);
+    if (d < bestDiff) { bestDiff = d; best = i; }
+  }
+  return [w.slice(0, best).join(' '), w.slice(best).join(' ')];
+}
+
+// תיקונים קבועים בכתוביות (שם הדובר, מספרים כספיים)
+function fixText(text, speaker) {
+  let t = text;
+  if (speaker === 'שגיב') t = t.replace(/סגיב/g, 'שגיב');
+  t = t.replace(/(\d[\d,]*)\s*(שקלים|שקל|ש"ח|ש״ח)/g, '$1 ₪');
+  return t;
+}
+
+function keptFromSilences(list, D) {
+  const out = [];
+  let t = 0;
+  for (const [s, e] of list) {
+    const a = s <= 0.05 ? 0 : s + SILENCE.pad;
+    const b = e >= D - 0.05 ? D : e - SILENCE.pad;
+    if (b - a <= 0.15) continue;
+    if (a > t) out.push([t, a]);
+    t = b;
+  }
+  if (D > t) out.push([t, D]);
+  return out.filter(([s, e]) => e - s > 0.05);
+}
+
+function segsFromKept(kept, D) {
+  const segs = [];
+  let t = 0;
+  for (const [s, e] of kept) {
+    if (s > t) segs.push({ s: t, e: s, keep: false });
+    segs.push({ s, e, keep: true });
+    t = e;
+  }
+  if (D > t) segs.push({ s: t, e: D, keep: false });
+  return segs;
+}
+
+function keptFromProject(dir, video, D) {
+  try {
+    const p = JSON.parse(fs.readFileSync(projectFile(dir, video), 'utf8'));
+    const k = [];
+    for (const g of p.segs || []) {
+      if (!g.keep) continue;
+      const last = k[k.length - 1];
+      if (last && Math.abs(last[1] - g.s) < 0.02) last[1] = g.e; else k.push([g.s, g.e]);
+    }
+    if (k.length) return k;
+  } catch (_) {}
+  return [[0, D]];
+}
+
+// ---------- סטטוס ----------
+function newStatus(video, steps, notify) {
+  const prev = statuses.get(video);
+  const st = { video, running: true, steps: steps.map(([id, label]) => ({ id, label, state: 'pending', p: 0, note: '' })), outputs: prev?.outputs || [], error: null };
+  statuses.set(video, st);
+  const push = () => notify(JSON.parse(JSON.stringify(st)));
+  const step = (id) => st.steps.find((s) => s.id === id);
+  let lastPush = 0;
+  const api = {
+    st,
+    start(id, note = '') { Object.assign(step(id), { state: 'active', p: 0, note }); push(); },
+    progress(id, p, note) { const x = step(id); x.p = p; if (note != null) x.note = note; const n = Date.now(); if (n - lastPush > 400) { lastPush = n; push(); } },
+    done(id, note = '') { Object.assign(step(id), { state: 'done', p: 1, note }); push(); },
+    skip(id, note) { Object.assign(step(id), { state: 'skip', note }); push(); },
+    fail(id, err) { Object.assign(step(id), { state: 'error', note: String(err.message || err).slice(0, 400) }); push(); },
+    output(o) {
+      const i = st.outputs.findIndex((x) => x.path === o.path);
+      if (i >= 0) st.outputs[i] = o; else st.outputs.push(o);
+      push();
+    },
+    finish() { st.running = false; push(); },
+  };
+  push();
+  return api;
+}
+
+// ---------- שלב 1: ניקוי שקטים (לפני פתיחת העורך) ----------
+async function prepare(dir, video) {
+  const D = await ff.duration(video);
+  const list = await ff.silences(video, { ...SILENCE, pre: audio.detectPre() });
+  const kept = keptFromSilences(list, D);
+  fs.writeFileSync(projectFile(dir, video), JSON.stringify({
+    segs: segsFromKept(kept, D),
+    settings: { noise: SILENCE.noiseDb, minDur: SILENCE.minDur, pad: SILENCE.pad, enhance: true },
+  }));
+}
+
+// תמלול עם דיווח התקדמות (כולל הורדת המודל בפעם הראשונה)
+async function transcribeStep(s, video, window) {
+  s.start('transcribe', whisper.status().model ? '' : 'מוריד מודל עברית (פעם אחת, ~1.6GB)…');
+  const words = await whisper.transcribe(video, {
+    start: window ? Math.max(0, window[0] - 0.3) : 0,
+    end: window ? window[1] + 0.3 : null,
+    onProgress: ({ stage, p }) => s.progress('transcribe', p, stage === 'download' ? `מוריד מודל עברית (פעם אחת)… ${Math.round(p * 100)}%` : `מתמלל… ${Math.round(p * 100)}%`),
+  });
+  s.done('transcribe', `${words.length} מילים`);
+  return words;
+}
+
+// ---------- רילס: בנייה, שמירת פרויקט לעריכה, ורינדור מחדש ----------
+async function buildReel({ s, id, dir, video, ranges, words, title, layout, speaker }) {
+  const camera = fs.existsSync(path.join(dir, 'camera.mp4')) ? path.join(dir, 'camera.mp4') : null;
+  const captions = (words ? reels.buildCaptions(words, ranges) : []).map((c) => ({ ...c, text: fixText(c.text, speaker) }));
+  const t = splitTitle(title);
+  const reelDir = path.join(dir, 'reels');
+  fs.mkdirSync(reelDir, { recursive: true });
+  const name = sanitize(t.filter(Boolean).join(' ')) || `רילס ${new Date().toTimeString().slice(0, 5).replace(':', '.')}`;
+  let out = path.join(reelDir, `${speaker ? speaker + ' - ' : ''}${name} - כתוביות.mp4`);
+  const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch: true, bar: true };
+  const jsonPath = out.replace(/\.mp4$/, '.reel.json');
+  fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
+  s.start(id, 'מרנדר…');
+  await reels.renderReel({ screen: video, camera, ranges, captions, title: t, layout: proj.layout, out, punch: true, bar: true, onProgress: (p) => s.progress(id, p) });
+  s.done(id);
+  s.output({ kind: 'reel', path: out, json: jsonPath, title: t.filter(Boolean).join(' ') });
+}
+
+async function rerenderReel({ jsonPath, title, captions, layout, punch, bar, notify }) {
+  const proj = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+  if (title) proj.title = splitTitle(title);
+  if (captions) proj.captions = captions.filter((c) => c.text.trim());
+  if (layout && proj.camera) proj.layout = layout;
+  if (punch != null) proj.punch = punch;
+  if (bar != null) proj.bar = bar;
+  fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
+  const s = newStatus(proj.video, [['reel', 'רינדור מחדש של הרילס']], notify);
+  try {
+    s.start('reel');
+    await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out: proj.out, punch: proj.punch !== false, bar: proj.bar !== false, onProgress: (p) => s.progress('reel', p) });
+    s.done('reel');
+    s.output({ kind: 'reel', path: proj.out, json: jsonPath, title: proj.title.filter(Boolean).join(' ') });
+  } catch (e) { s.fail('reel', e); }
+  s.finish();
+}
+
+// ---------- התהליך המלא אחרי הקלטה ----------
+async function run({ dir, video, mode, layout, title, speaker, notify }) {
+  const D = await ff.duration(video);
+  const kept = keptFromProject(dir, video, D);
+
+  if (mode === 'reel') {
+    const s = newStatus(video, [['silence', 'ניקוי שקטים'], ['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'בניית הרילס – כתוביות, כותרת, סאונד']], notify);
+    s.done('silence');
+    let words = null;
+    try {
+      words = await transcribeStep(s, video, null);
+      fs.writeFileSync(path.join(dir, 'transcript.json'), JSON.stringify(words));
+    } catch (e) { s.fail('transcribe', e); }
+    try { await buildReel({ s, id: 'reel', dir, video, ranges: kept, words, title, layout, speaker }); } catch (e) { s.fail('reel', e); }
+    s.finish();
+    return;
+  }
+
+  const s = newStatus(video, [['silence', 'ניקוי שקטים'], ['final', 'ייצוא סרטון השיעור']], notify);
+  s.done('silence');
+  try {
+    s.start('final');
+    const out = path.join(dir, `${sanitize(title) || 'שיעור'} - final.mp4`);
+    const z = await zoomInfo(dir, video);
+    s.progress('final', 0, 'מנתח סאונד…');
+    await ff.exportCut(video, kept, out, { enhance: true, zoom: z.filter, onProgress: (p) => s.progress('final', p, `מייצא… ${Math.round(p * 100)}%`) });
+    s.done('final', z.segs.length ? `כולל ${z.segs.length} זומים לעכבר` : '');
+    s.output({ kind: 'final', path: out, title: 'סרטון השיעור הערוך' });
+  } catch (e) { s.fail('final', e); }
+  s.finish();
+}
+
+// רילס מקטע שסומן בעורך (או מכל הסרטון)
+async function reelFromEditor({ dir, video, window, title, layout, speaker, notify }) {
+  const D = await ff.duration(video);
+  const kept = keptFromProject(dir, video, D);
+  const ranges = window ? reels.clipRanges(kept, window[0], window[1]) : kept;
+  const s = newStatus(video, [['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'בניית הרילס']], notify);
+  if (!ranges.length) { s.fail('reel', new Error('הקטע שסימנת ריק (כולו מסומן למחיקה)')); s.finish(); return; }
+  let words = null;
+  try {
+    const cache = path.join(dir, 'transcript.json');
+    if (!window && fs.existsSync(cache)) { words = JSON.parse(fs.readFileSync(cache, 'utf8')); s.done('transcribe', 'נטען תמלול קיים'); }
+    else words = await transcribeStep(s, video, window || [0, D]);
+  } catch (e) { s.fail('transcribe', e); }
+  try { await buildReel({ s, id: 'reel', dir, video, ranges, words, title, layout, speaker }); } catch (e) { s.fail('reel', e); }
+  s.finish();
+}
+
+function listReels(dir) {
+  const rd = path.join(dir, 'reels');
+  if (!fs.existsSync(rd)) return [];
+  return fs.readdirSync(rd).filter((f) => f.endsWith('.reel.json')).map((f) => {
+    const jsonPath = path.join(rd, f);
+    try {
+      const p = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+      return { kind: 'reel', path: p.out, json: jsonPath, title: (p.title || []).filter(Boolean).join(' ') };
+    } catch (_) { return null; }
+  }).filter((x) => x && fs.existsSync(x.path));
+}
+
+const readReel = (jsonPath) => JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+const getStatus = (video) => statuses.get(video) || null;
+
+module.exports = { zoomInfo, projectFile, prepare, run, reelFromEditor, rerenderReel, listReels, readReel, getStatus, splitTitle };

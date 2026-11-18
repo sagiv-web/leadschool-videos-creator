@@ -1,0 +1,342 @@
+const $ = (id) => document.getElementById(id);
+
+let settings;
+let micStream = null;
+let analyser = null;
+let state = 'idle'; // idle | countdown | recording | paused | processing
+let recorders = [];
+let writeChain = Promise.resolve();
+let elapsed = 0, lastTick = 0, timerHandle = null;
+let countdownCancel = null;
+
+// ---------- אתחול ----------
+init();
+async function init() {
+  api.appInfo().then((i) => { $('ver').textContent = 'v' + i.version; if (i.updated) { $('updated').hidden = false; setTimeout(() => ($('updated').hidden = true), 6000); } });
+  settings = await api.getSettings();
+  $('dir').textContent = settings.outputDir;
+  $('saveCamera').checked = settings.saveCamera;
+  setSeg('size', String(settings.bubbleSize));
+  setSeg('shape', settings.bubbleShape);
+  setSeg('layout', settings.reelLayout);
+
+  await api.permRequest();
+  await checkPerms();
+  await loadDevices();
+  await loadSources();
+  applyBubble();
+  startMicPreview();
+}
+
+async function checkPerms() {
+  const st = await api.permStatus();
+  $('permBanner').hidden = st.screen === 'granted';
+}
+
+function setSeg(id, v) {
+  for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === v);
+}
+
+async function loadDevices() {
+  // צריך הרשאה אחת כדי לקבל שמות מכשירים
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+    s.getTracks().forEach((t) => t.stop());
+  } catch (_) {}
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  const cams = devs.filter((d) => d.kind === 'videoinput');
+  const mics = devs.filter((d) => d.kind === 'audioinput');
+
+  $('camera').innerHTML = '<option value="none">ללא מצלמה</option>' +
+    cams.map((d, i) => `<option value="${d.deviceId}">${esc(d.label || 'מצלמה ' + (i + 1))}</option>`).join('');
+  $('mic').innerHTML = mics.map((d, i) => `<option value="${d.deviceId}">${esc(d.label || 'מיקרופון ' + (i + 1))}</option>`).join('');
+
+  const pick = (sel, val) => { if ([...sel.options].some((o) => o.value === val)) sel.value = val; };
+  if (settings.cameraId) pick($('camera'), settings.cameraId);
+  else if (cams[0]) $('camera').value = cams[0].deviceId;
+  if (settings.micId) pick($('mic'), settings.micId);
+}
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function loadSources() {
+  let list = [];
+  try { list = await api.listSources(); } catch (e) { console.error(e); }
+  const box = $('sources');
+  box.innerHTML = '';
+  if (!list.length) {
+    box.innerHTML = '<div class="muted small" style="grid-column:1/-1">לא נמצאו מקורות. ודא שאישרת הקלטת מסך.</div>';
+    return;
+  }
+  if (!list.some((s) => s.id === settings.sourceId)) {
+    settings.sourceId = (list.find((s) => s.type === 'screen') || list[0]).id;
+    api.setSettings({ sourceId: settings.sourceId });
+  }
+  let screenNo = 0;
+  for (const s of list) {
+    const el = document.createElement('div');
+    el.className = 'src' + (s.id === settings.sourceId ? ' on' : '');
+    const name = s.type === 'screen' ? `🖥 מסך ${++screenNo}` : s.name;
+    el.innerHTML = `<img src="${s.thumb}"><div title="${esc(s.name)}">${esc(name)}</div>`;
+    el.onclick = () => {
+      settings.sourceId = s.id;
+      api.setSettings({ sourceId: s.id });
+      box.querySelectorAll('.src').forEach((x) => x.classList.remove('on'));
+      el.classList.add('on');
+      $('winNote').hidden = s.type === 'screen';
+    };
+    box.appendChild(el);
+  }
+  $('winNote').hidden = !settings.sourceId.startsWith('window');
+}
+
+function applyBubble() {
+  const cameraId = $('camera').value;
+  api.updateBubble({
+    cameraId: cameraId === 'none' ? 'none' : cameraId,
+    size: settings.bubbleSize, shape: settings.bubbleShape,
+    visible: cameraId !== 'none',
+  });
+}
+
+async function startMicPreview() {
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  const id = $('mic').value;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, sampleRate: 48000 },
+    });
+  } catch (e) { console.error(e); micStream = null; return; }
+  const ctx = new AudioContext();
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  ctx.createMediaStreamSource(micStream).connect(analyser);
+}
+(function meterLoop() {
+  if (analyser && state !== 'recording-compact-hidden') {
+    const d = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(d);
+    let peak = 0;
+    for (const v of d) peak = Math.max(peak, Math.abs(v - 128));
+    $('meter').style.width = Math.min(100, (peak / 128) * 160) + '%';
+  }
+  requestAnimationFrame(meterLoop);
+})();
+
+// ---------- שאלה לפני הקלטה: שיעור או רילס ----------
+let askMode = null;
+function openAsk() {
+  if (state !== 'idle') return;
+  askMode = null;
+  document.querySelectorAll('.choice').forEach((c) => c.classList.remove('on'));
+  $('askCourse').hidden = true; $('askReel').hidden = true; $('askGo').disabled = true;
+  $('lessonTitle').value = '';
+  $('ask').classList.add('show');
+  api.whisperStatus().then((w) => {
+    $('whNote').textContent = !w.binary ? '⚠️ כלי התמלול עוד לא מותקן – הרילס ייבנה בלי כתוביות. הרץ שוב את "התקנה.command".'
+      : !w.model ? 'ℹ️ בפעם הראשונה יורד מודל עברית (~1.6GB, פעם אחת בלבד).' : '';
+  });
+}
+function chooseMode(m) {
+  askMode = m;
+  document.querySelectorAll('.choice').forEach((c) => c.classList.toggle('on', c.dataset.mode === m));
+  $('askCourse').hidden = m !== 'course';
+  $('askReel').hidden = m !== 'reel';
+  $('askGo').disabled = false;
+  (m === 'course' ? $('lessonTitle') : $('reelT1')).focus();
+}
+document.querySelectorAll('.choice').forEach((c) => c.onclick = () => chooseMode(c.dataset.mode));
+$('askCancel').onclick = () => $('ask').classList.remove('show');
+$('askGo').onclick = () => {
+  const title = askMode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()].filter(Boolean).join('\n') : $('lessonTitle').value.trim();
+  $('ask').classList.remove('show');
+  start({ mode: askMode, title });
+};
+$('ask').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('askGo').disabled) $('askGo').click(); if (e.key === 'Escape') $('askCancel').click(); });
+$('layout').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { settings.reelLayout = v; setSeg('layout', v); api.setSettings({ reelLayout: v }); } };
+
+// ---------- אירועי UI ----------
+$('refresh').onclick = loadSources;
+$('openPerm').onclick = () => api.openScreenSettings();
+$('relaunch').onclick = () => api.relaunch();
+$('camera').onchange = () => { api.setSettings({ cameraId: $('camera').value }); applyBubble(); };
+$('mic').onchange = () => { api.setSettings({ micId: $('mic').value }); startMicPreview(); };
+$('saveCamera').onchange = () => api.setSettings({ saveCamera: $('saveCamera').checked });
+$('chooseDir').onclick = async () => { $('dir').textContent = await api.chooseDir(); };
+$('openEditor').onclick = () => api.openEditorDialog();
+$('size').onclick = (e) => {
+  const v = e.target.dataset.v; if (!v) return;
+  settings.bubbleSize = +v; setSeg('size', v); api.setSettings({ bubbleSize: +v }); applyBubble();
+};
+$('shape').onclick = (e) => {
+  const v = e.target.dataset.v; if (!v) return;
+  settings.bubbleShape = v; setSeg('shape', v); api.setSettings({ bubbleShape: v }); applyBubble();
+};
+$('recBtn').onclick = () => openAsk();
+$('stopBtn').onclick = () => stop();
+$('pauseBtn').onclick = () => togglePause();
+$('cancelBtn').onclick = () => { if (confirm('למחוק את ההקלטה הזו?')) cancel(); };
+api.onShortcut((k) => {
+  if (k === 'toggle') { if (state === 'idle') { if ($('ask').classList.contains('show')) $('askGo').click(); else openAsk(); } else if (state === 'recording' || state === 'paused') stop(); else if (state === 'countdown') countdownCancel?.(); }
+  if (k === 'pause') togglePause();
+});
+window.addEventListener('focus', () => { if (state === 'idle') checkPerms(); });
+
+// ---------- הקלטה ----------
+function pickMime(list) { return list.find((m) => MediaRecorder.isTypeSupported(m)) || ''; }
+
+function overlay(show, { count = '', title = '', note = '', progress = null } = {}) {
+  $('overlay').classList.toggle('show', show);
+  $('count').textContent = count;
+  $('procTitle').textContent = title;
+  $('procNote').textContent = note;
+  $('procBar').style.display = progress == null ? 'none' : 'block';
+  if (progress != null) $('procBar').firstElementChild.style.width = Math.round(progress * 100) + '%';
+}
+
+async function countdown(n) {
+  state = 'countdown';
+  return new Promise((resolve) => {
+    let i = n;
+    const tick = () => {
+      if (i === 0) { clearInterval(h); overlay(false); resolve(true); return; }
+      overlay(true, { count: i, note: 'לחץ ⌘⇧R לביטול' });
+      i--;
+    };
+    const h = setInterval(tick, 1000);
+    countdownCancel = () => { clearInterval(h); overlay(false); resolve(false); };
+    tick();
+  });
+}
+
+async function start({ mode = 'course', title = '' } = {}) {
+  if (state !== 'idle') return;
+  if (!settings.sourceId) { alert('בחר מסך להקלטה'); return; }
+  if (!micStream) await startMicPreview();
+
+  // פותחים את המסך לפני הספירה, כדי שההקלטה תתחיל מיד בסיומה
+  let screenStream;
+  try {
+    screenStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: settings.sourceId, maxWidth: 3840, maxHeight: 2400, maxFrameRate: 30 } },
+    });
+  } catch (e) {
+    alert('לא הצלחתי לגשת למסך. ודא שאישרת "הקלטת מסך" בהגדרות המערכת והפעל מחדש את התוכנה.\n\n' + e.message);
+    checkPerms();
+    return;
+  }
+
+  const ok = await countdown(settings.countdown || 3);
+  if (!ok) { screenStream.getTracks().forEach((t) => t.stop()); state = 'idle'; return; }
+
+  const camId = $('camera').value;
+  const withCam = (mode === 'reel' || $('saveCamera').checked) && camId !== 'none';
+  await api.recStart({ title, camera: withCam, mode, layout: settings.reelLayout, sourceId: settings.sourceId });
+
+  const tracks = [...screenStream.getVideoTracks()];
+  if (micStream) tracks.push(...micStream.getAudioTracks().map((t) => t.clone()));
+  const main = new MediaStream(tracks);
+  const mime = pickMime(['video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm']);
+  recorders = [makeRecorder(main, 'screen', mime, 14_000_000, [screenStream])];
+
+  if (withCam) {
+    try {
+      const cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: camId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+      const camMime = pickMime(['video/webm;codecs=h264', 'video/webm;codecs=vp9', 'video/webm']);
+      recorders.push(makeRecorder(cam, 'camera', camMime, 8_000_000, [cam]));
+    } catch (e) { console.warn('camera record failed', e); }
+  }
+
+  writeChain = Promise.resolve();
+  recorders.forEach((r) => r.rec.start(1000));
+  state = 'recording';
+  elapsed = 0; lastTick = performance.now();
+  timerHandle = setInterval(updateTimer, 250);
+  updateTimer();
+  document.body.classList.add('compact');
+  document.body.classList.remove('paused');
+  $('pauseBtn').textContent = '⏸';
+  await api.compact(true);
+}
+
+function makeRecorder(stream, kind, mimeType, vbps, owned) {
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: vbps, audioBitsPerSecond: 192000 });
+  const done = new Promise((r) => (rec.onstop = r));
+  // כותבים לדיסק כל שנייה, לפי הסדר – כך שגם קריסה לא מאבדת את ההקלטה
+  rec.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    writeChain = writeChain.then(() => e.data.arrayBuffer()).then((buf) => api.recChunk(kind, buf));
+  };
+  return { rec, done, stream, owned };
+}
+
+function updateTimer() {
+  const now = performance.now();
+  if (state === 'recording') elapsed += now - lastTick;
+  lastTick = now;
+  const s = Math.floor(elapsed / 1000);
+  const fmt = (n) => String(n).padStart(2, '0');
+  $('timer').textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + fmt(Math.floor(s / 60) % 60) + ':' + fmt(s % 60);
+}
+
+function togglePause() {
+  if (state === 'recording') {
+    updateTimer();
+    recorders.forEach((r) => r.rec.pause());
+    api.recPause(true);
+    state = 'paused';
+    document.body.classList.add('paused');
+    $('pauseBtn').textContent = '▶️';
+  } else if (state === 'paused') {
+    recorders.forEach((r) => r.rec.resume());
+    api.recPause(false);
+    state = 'recording';
+    lastTick = performance.now();
+    document.body.classList.remove('paused');
+    $('pauseBtn').textContent = '⏸';
+  }
+}
+
+async function finishRecorders() {
+  clearInterval(timerHandle);
+  for (const r of recorders) if (r.rec.state !== 'inactive') r.rec.stop();
+  await Promise.all(recorders.map((r) => r.done));
+  await writeChain;
+  for (const r of recorders) {
+    r.stream.getTracks().forEach((t) => t.stop());
+    r.owned.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+  }
+  recorders = [];
+  document.body.classList.remove('compact', 'paused');
+  await api.compact(false);
+}
+
+async function stop() {
+  if (state !== 'recording' && state !== 'paused') return;
+  updateTimer();
+  const seconds = elapsed / 1000;
+  state = 'processing';
+  await finishRecorders();
+  overlay(true, { title: 'שומר את ההקלטה…', progress: 0, note: 'אחרי זה העורך ייפתח אוטומטית' });
+  try {
+    await api.recStop({ seconds });
+  } catch (e) {
+    alert('שגיאה בשמירה: ' + e.message);
+  }
+  overlay(false);
+  state = 'idle';
+}
+
+async function cancel() {
+  if (state !== 'recording' && state !== 'paused') return;
+  state = 'processing';
+  await finishRecorders();
+  await api.recCancel();
+  state = 'idle';
+}
+
+api.onRecProgress(({ stage, p }) => {
+  if (stage === 'done') return;
+  overlay(true, { title: stage + '…', progress: p, note: 'אחרי זה העורך ייפתח אוטומטית' });
+});

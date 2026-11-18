@@ -1,0 +1,166 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src * blob:">
+<title>Course Recorder</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  #setup { display: flex; flex-direction: column; height: 100%; }
+  header { padding: 38px 18px 10px; }
+  main { flex: 1; overflow-y: auto; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+  footer { padding: 14px 18px 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  .sources { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 260px; overflow-y: auto; }
+  .src { border: 2px solid transparent; border-radius: 10px; padding: 4px; cursor: pointer; background: var(--panel2); }
+  .src.on { border-color: var(--accent); }
+  .src img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 6px; display: block; background: #000; }
+  .src div { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 4px 2px 0; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .meter { height: 6px; background: var(--panel2); border-radius: 99px; overflow: hidden; }
+  .meter > div { height: 100%; width: 0; background: var(--green); transition: width .06s; }
+  #recBtn { padding: 13px; font-size: 16px; }
+  .chk { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .seg.big button { padding: 10px; font-size: 14px; font-weight: 600; }
+  details summary { cursor: pointer; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  a { color: var(--accent2); }
+  #ask { position: fixed; inset: 0; background: rgba(10,10,14,.94); display: none; align-items: center; justify-content: center; z-index: 6; padding: 20px; }
+  #ask.show { display: flex; }
+  .askbox { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 8px; font-size: 15px; font-weight: 600; border-radius: 14px; }
+  .choice span { font-size: 34px; }
+  .choice.on { border-color: var(--accent); background: rgba(124,92,255,.18); }
+
+  /* מצב הקלטה קומפקטי */
+  #compact { display: none; height: 100%; align-items: center; gap: 10px; padding: 0 12px; -webkit-app-region: drag; background: #1b1b22; border-radius: 12px; }
+  body.compact #setup { display: none; }
+  body.compact #compact { display: flex; }
+  body.compact { background: transparent; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--red); animation: pulse 1.2s infinite; flex: none; }
+  .paused .dot { background: var(--amber); animation: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #timer { font: 600 18px ui-monospace, Menlo, monospace; min-width: 70px; }
+  #compact button { padding: 7px 10px; }
+
+  /* ספירה לאחור + עיבוד */
+  #overlay { position: fixed; inset: 0; background: rgba(10,10,14,.92); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 5; padding: 30px; text-align: center; }
+  #overlay.show { display: flex; }
+  #count { font-size: 120px; font-weight: 700; color: var(--accent2); }
+</style>
+</head>
+<body>
+<div id="setup">
+  <header class="drag">
+    <h1>🎬 הקלטת שיעור</h1>
+    <div class="muted small">מסך + מצלמה + מיקרופון → נשמר אוטומטית → נפתח לעריכה <span id="ver" style="opacity:.6"></span></div>
+    <div id="updated" class="banner" style="margin-top:8px; color:var(--green); border-color:rgba(46,204,143,.4); background:rgba(46,204,143,.1)" hidden>✨ התוכנה עודכנה לגרסה החדשה</div>
+  </header>
+  <main>
+    <div id="permBanner" class="banner" hidden>
+      צריך לאשר "הקלטת מסך" בהגדרות המערכת.<br>
+      <div class="row" style="margin-top:8px">
+        <button id="openPerm">פתח הגדרות</button>
+        <button id="relaunch" class="ghost">אישרתי – הפעל מחדש</button>
+      </div>
+    </div>
+
+
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:8px">
+        <h2 style="margin:0">מה להקליט</h2>
+        <button id="refresh" class="ghost small" style="padding:3px 8px">רענן ↻</button>
+      </div>
+      <div id="sources" class="sources"></div>
+      <div id="winNote" class="muted small" style="margin-top:8px" hidden>💡 בהקלטת חלון בודד בועת המצלמה לא תיכלל. לקורס מומלץ להקליט מסך מלא.</div>
+    </div>
+
+    <div class="card field">
+      <h2>מצלמה</h2>
+      <select id="camera"></select>
+      <div class="row" style="margin-top:4px">
+        <div class="seg" id="size" style="flex:1">
+          <button data-v="160">קטן</button><button data-v="220">בינוני</button><button data-v="320">גדול</button>
+        </div>
+        <div class="seg" id="shape" style="flex:1">
+          <button data-v="circle">עיגול</button><button data-v="rounded">מרובע</button>
+        </div>
+      </div>
+      <div class="muted small">אפשר לגרור את הבועה לכל מקום על המסך.</div>
+    </div>
+
+    <div class="card field">
+      <h2>מיקרופון</h2>
+      <select id="mic"></select>
+      <div class="meter"><div id="meter"></div></div>
+    </div>
+
+
+    <div class="card field">
+      <h2>שמירה</h2>
+      <div class="row">
+        <div id="dir" class="small muted" style="flex:1; direction:ltr; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"></div>
+        <button id="chooseDir" class="small">שנה</button>
+      </div>
+      <label class="chk small" id="saveCameraRow"><input type="checkbox" id="saveCamera"> שמור גם קובץ מצלמה נפרד (לרילסים איכותיים משיעורים)</label>
+    </div>
+  </main>
+  <footer>
+    <button id="recBtn" class="primary">⏺ התחל הקלטה</button>
+    <div class="row" style="justify-content:space-between">
+      <button id="openEditor" class="ghost small">✂️ ערוך הקלטה קיימת</button>
+      <span class="muted small"><kbd>⌘⇧R</kbd> התחל/עצור · <kbd>⌘⇧P</kbd> השהה</span>
+    </div>
+  </footer>
+</div>
+
+<div id="compact">
+  <div class="dot"></div>
+  <div id="timer">00:00</div>
+  <div style="flex:1"></div>
+  <button id="pauseBtn" title="השהה (⌘⇧P)">⏸</button>
+  <button id="cancelBtn" title="מחק הקלטה">🗑</button>
+  <button id="stopBtn" class="danger" title="עצור (⌘⇧R)">⏹ סיום</button>
+</div>
+
+<div id="ask">
+  <div class="askbox">
+    <h1 style="text-align:center">מה מקליטים?</h1>
+    <div class="choices">
+      <button class="choice" data-mode="course"><span>📚</span>שיעור לקורס</button>
+      <button class="choice" data-mode="reel"><span>📱</span>רילס</button>
+    </div>
+    <div id="askCourse" class="field" hidden>
+      <label class="small">שם השיעור</label>
+      <input id="lessonTitle" type="text" placeholder="לדוגמה: שיעור 3 – הגדרת קמפיין">
+      <div class="small muted">אחרי ההקלטה: חיתוך שקטים, שיפור קול, וייצוא סרטון השיעור.</div>
+    </div>
+    <div id="askReel" class="field" hidden>
+      <label class="small">כותרת קבועה למעלה (שתי שורות קצרות)</label>
+      <input id="reelT1" type="text" placeholder="שורה 1, למשל: הטעות שעולה">
+      <input id="reelT2" type="text" placeholder="שורה 2, למשל: לכם אלפי שקלים">
+      <label class="small" style="margin-top:4px">פריסה</label>
+      <div class="seg" id="layout">
+        <button data-v="cam">🙂 רק אני</button><button data-v="split">🙂+🖥 אני + מסך</button>
+      </div>
+      <div id="whNote" class="small muted"></div>
+      <div class="small muted">אחרי ההקלטה, אוטומטית ובחינם: חיתוך שקטים, כתוביות בעברית, כותרת וסאונד פודקאסט. אחר כך אפשר לתקן כתוביות.</div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="askCancel" class="ghost">ביטול</button>
+      <button id="askGo" class="primary" style="flex:1" disabled>⏺ התחל</button>
+    </div>
+  </div>
+</div>
+
+<div id="overlay">
+  <div id="count"></div>
+  <div id="procTitle" style="font-size:16px"></div>
+  <div class="bar" id="procBar" style="width:80%; display:none"><div></div></div>
+  <div id="procNote" class="muted small"></div>
+</div>
+
+<script src="control.js"></script>
+</body>
+</html>

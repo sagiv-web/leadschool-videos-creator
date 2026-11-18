@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.just-updated
+.lock-hash
+.launch.log
+.DS_Store

@@ -1,0 +1,183 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' file: blob: *">
+<title>עורך</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+  header { display: flex; align-items: center; gap: 12px; padding: 30px 18px 12px 18px; border-bottom: 1px solid var(--line); }
+  header .name { font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stats { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; }
+  .stats b { color: var(--green); font-weight: 600; }
+  #body { display: grid; grid-template-columns: 300px 1fr; min-height: 0; overflow: hidden; }
+  aside { border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  #stage { display: flex; align-items: center; justify-content: center; background: #0c0c10; min-height: 0; padding: 14px; overflow: hidden; }
+  video { max-width: 100%; max-height: 100%; border-radius: 8px; background: #000; }
+  .bottom { border-top: 1px solid var(--line); padding: 10px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .tools button { padding: 6px 10px; font-size: 13px; }
+  #time { font: 600 14px ui-monospace, Menlo, monospace; min-width: 150px; direction: ltr; text-align: center; }
+  #tlWrap { direction: ltr; overflow-x: auto; overflow-y: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  #tl { display: block; height: 120px; cursor: text; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .range { display: flex; gap: 8px; align-items: center; }
+  .range input { flex: 1; accent-color: var(--accent); }
+  .range span { font: 12px ui-monospace, Menlo, monospace; min-width: 52px; text-align: left; direction: ltr; color: var(--muted); }
+  .chk { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .help { font-size: 12px; color: var(--muted); line-height: 1.9; }
+  #loading { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--muted); z-index: 9; }
+  #done { display: none; flex-direction: column; gap: 8px; }
+  .step { display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+  .step .ic { text-align: center; }
+  .step .nt { grid-column: 2; font-size: 11px; color: var(--muted); }
+  .step .bar { grid-column: 2; height: 4px; }
+  .step.pending { color: var(--muted); }
+  .step.error .nt { color: var(--red); }
+  .out { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .out .t { font-weight: 600; font-size: 13px; }
+  .out .w { font-size: 11px; color: var(--muted); }
+  .out .row button { padding: 4px 8px; font-size: 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { display: inline-block; animation: spin 1s linear infinite; }
+  #modal { position: fixed; inset: 0; background: rgba(10,10,14,.8); display: none; align-items: center; justify-content: center; z-index: 8; }
+  #modal.show, #askEd.show { display: flex; }
+  #askEd { position: fixed; inset: 0; background: rgba(10,10,14,.85); display: none; align-items: center; justify-content: center; z-index: 9; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 8px; font-size: 15px; font-weight: 600; border-radius: 14px; }
+  .choice span { font-size: 34px; }
+  .choice.on { border-color: var(--accent); background: rgba(124,92,255,.18); }
+  .mbox { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(560px, 92vw); max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  #mCaps { display: flex; flex-direction: column; gap: 5px; max-height: 46vh; overflow-y: auto; }
+  .cap { display: grid; grid-template-columns: 54px 1fr; gap: 8px; align-items: center; }
+  .cap span { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); direction: ltr; }
+  .cap input { padding: 6px 9px; }
+</style>
+</head>
+<body>
+<div id="loading">טוען את ההקלטה…</div>
+<header class="drag">
+  <div class="name" id="name"></div>
+  <div style="flex:1"></div>
+  <div class="stats">מקור <span id="origDur">0:00</span> · אחרי עריכה <b id="finalDur">0:00</b></div>
+</header>
+
+<div id="body">
+  <aside>
+    <div class="card field" id="autoCard">
+      <h2>🤖 עריכה אוטומטית</h2>
+      <div id="autoSteps"></div>
+      <div id="autoOutputs" class="field"></div>
+      <button id="makeReel" class="primary">📱 צור רילס מהקטע המסומן</button>
+      <div class="small muted">גרור על ציר הזמן לסימון קטע (20–60 שנ׳). בלי סימון – כל הסרטון.</div>
+    </div>
+    <div class="card field">
+      <h2>✨ ניקוי אוטומטי של שקטים</h2>
+      <div class="small muted">מזהה הפסקות, "אממ" ארוכים והתחלה/סוף שקטים, ומסמן אותם להסרה. אפשר לשחזר כל קטע.</div>
+      <label class="small">רגישות (סף רעש)</label>
+      <div class="range"><input id="noise" type="range" min="-55" max="-20" step="1" value="-35"><span id="noiseV"></span></div>
+      <label class="small">שקט מינימלי להסרה</label>
+      <div class="range"><input id="minDur" type="range" min="0.3" max="3" step="0.1" value="0.8"><span id="minDurV"></span></div>
+      <label class="small">מרווח נשימה בכל צד</label>
+      <div class="range"><input id="pad" type="range" min="0" max="0.6" step="0.05" value="0.2"><span id="padV"></span></div>
+      <button id="autoSilence" class="primary">הסר שקטים</button>
+    </div>
+
+    <div class="card field">
+      <h2>📤 ייצוא</h2>
+      <label class="small">שם הקובץ</label>
+      <input id="outName" type="text">
+      <label class="chk small"><input type="checkbox" id="enhance" checked> שיפור קול (ניקוי רעשים + עוצמה אחידה)</label>
+      <label class="chk small" id="zoomRow" hidden><input type="checkbox" id="zoomOn" checked> <span id="zoomLabel">🔍 זום אוטומטי לעכבר</span></label>
+      <button id="exportBtn" class="primary">ייצא סרטון סופי</button>
+      <div class="bar" id="expBar" style="display:none"><div></div></div>
+      <div id="expNote" class="small muted"></div>
+      <div id="done">
+        <button id="openOut">▶️ פתח את הסרטון</button>
+        <button id="revealOut" class="ghost">📁 הצג בתיקייה</button>
+      </div>
+    </div>
+
+    <div class="help">
+      <b style="color:var(--text)">קיצורים</b><br>
+      <kbd>רווח</kbd> נגן/עצור · <kbd>←</kbd><kbd>→</kbd> שנייה (<kbd>⇧</kbd> 5 שנ׳)<br>
+      <kbd>S</kbd> חתוך בנקודה · <kbd>⌫</kbd> מחק/שחזר קטע<br>
+      גרור על ציר הזמן לסימון טווח, ואז <kbd>⌫</kbd> למחיקה<br>
+      <kbd>[</kbd> מחק הכל לפני · <kbd>]</kbd> מחק הכל אחרי<br>
+      <kbd>⌘Z</kbd> בטל · <kbd>⌘⇧Z</kbd> בצע שוב · <kbd>+</kbd><kbd>−</kbd> זום
+    </div>
+  </aside>
+
+  <div id="stage"><video id="video" preload="auto"></video></div>
+</div>
+
+<div class="bottom">
+  <div class="tools">
+    <button id="play" class="primary" style="min-width:76px">▶ נגן</button>
+    <div id="time">0:00.0 / 0:00.0</div>
+    <button id="split" title="S">✂️ חתוך כאן</button>
+    <button id="del" title="⌫">🗑 מחק / שחזר</button>
+    <button id="trimStart" title="[">⇤ מחק לפני</button>
+    <button id="trimEnd" title="]">מחק אחרי ⇥</button>
+    <button id="undo" title="⌘Z">↶ בטל</button>
+    <button id="redo" title="⌘⇧Z">↷</button>
+    <button id="reset" class="ghost">אפס עריכה</button>
+    <div style="flex:1"></div>
+    <label class="small muted" style="direction:ltr">🔍</label>
+    <input id="zoom" type="range" min="1" max="40" step="0.5" value="1" style="width:140px; accent-color:var(--accent)">
+  </div>
+  <div id="tlWrap"><canvas id="tl"></canvas></div>
+</div>
+
+<div id="askEd"><div class="mbox">
+  <h1 style="text-align:center">מה עושים עם הסרטון?</h1>
+  <div class="choices">
+    <button class="choice" data-mode="course"><span>📚</span>שיעור לקורס</button>
+    <button class="choice" data-mode="reel"><span>📱</span>רילס</button>
+  </div>
+  <div id="aeCourse" class="field" hidden>
+    <label class="small">שם השיעור</label>
+    <input id="aeLesson" type="text">
+    <div class="small muted">חיתוך שקטים, שיפור קול וייצוא סרטון השיעור.</div>
+  </div>
+  <div id="aeReel" class="field" hidden>
+    <label class="small">כותרת קבועה למעלה (שתי שורות קצרות)</label>
+    <input id="aeT1" type="text" placeholder="שורה 1">
+    <input id="aeT2" type="text" placeholder="שורה 2">
+    <div class="small muted">חיתוך שקטים, כתוביות בעברית, כותרת וסאונד פודקאסט. סרטון אנכי מהטלפון ימלא את כל המסך.</div>
+  </div>
+  <div class="row">
+    <button id="aeSkip" class="ghost">רק לפתוח בעורך</button>
+    <button id="aeGo" class="primary" style="flex:1" disabled>✨ התחל עריכה אוטומטית</button>
+  </div>
+</div></div>
+
+<div id="modal"><div class="mbox">
+  <h1 id="mTitle"></h1>
+  <div class="field">
+    <label class="small">כותרת קבועה למעלה</label>
+    <input id="mT1" type="text" placeholder="שורה 1">
+    <input id="mT2" type="text" placeholder="שורה 2">
+  </div>
+  <div class="field" id="mLayoutRow">
+    <label class="small">פריסה</label>
+    <div class="seg" id="mLayout"><button data-v="cam">🙂 רק אני</button><button data-v="split">🙂+🖥 אני + מסך</button><button data-v="screen">🖥 רק מסך</button></div>
+  </div>
+  <div class="row" id="mFxRow" style="gap:16px">
+    <label class="chk small"><input type="checkbox" id="mPunch" checked> 🔍 זומים קופצניים</label>
+    <label class="chk small"><input type="checkbox" id="mBar" checked> ▬ פס התקדמות</label>
+  </div>
+  <div class="field" id="mCapsRow">
+    <label class="small">כתוביות <span class="muted">(תקן מילים, מחק שורה = רוקן אותה)</span></label>
+    <div id="mCaps"></div>
+  </div>
+  <div class="row">
+    <button id="mCancel" class="ghost">ביטול</button>
+    <button id="mGo" class="primary" style="flex:1"></button>
+  </div>
+</div></div>
+
+<script src="editor.js"></script>
+</body>
+</html>

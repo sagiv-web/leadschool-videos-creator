@@ -1,0 +1,43 @@
+:root {
+  --bg: #14141a; --panel: #1e1e27; --panel2: #262632; --line: #33333f;
+  --text: #ececf1; --muted: #9a9aab; --accent: #7c5cff; --accent2: #9b82ff;
+  --red: #ff4d5e; --green: #2ecc8f; --amber: #ffb547;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Arial, sans-serif;
+  -webkit-user-select: none; user-select: none;
+}
+.drag { -webkit-app-region: drag; }
+.nodrag, button, input, select, label { -webkit-app-region: no-drag; }
+h1 { font-size: 17px; margin: 0; font-weight: 650; }
+h2 { font-size: 12px; margin: 0 0 8px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+button {
+  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 9px; padding: 8px 12px; cursor: pointer; transition: background .12s, border-color .12s;
+}
+button:hover { background: #30303e; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover { background: var(--accent2); }
+button.danger { background: var(--red); border-color: var(--red); color: #fff; }
+button.ghost { background: transparent; }
+select, input[type=text], input[type=number] {
+  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 9px; padding: 8px 10px; width: 100%; outline: none;
+}
+select:focus, input:focus { border-color: var(--accent); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.seg { display: flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 3px; }
+.seg button { flex: 1; border: 0; background: transparent; padding: 6px 8px; border-radius: 7px; }
+.seg button.on { background: var(--accent); color: #fff; }
+.banner { background: rgba(255,181,71,.12); border: 1px solid rgba(255,181,71,.4); color: var(--amber); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+.bar { height: 8px; background: var(--panel2); border-radius: 99px; overflow: hidden; }
+.bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+kbd { font: 11px ui-monospace, Menlo, monospace; background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+[hidden] { display: none !important; }

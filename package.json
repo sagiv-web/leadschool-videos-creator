@@ -1,0 +1,43 @@
+{
+  "name": "course-recorder",
+  "productName": "Course Recorder",
+  "version": "1.5.0",
+  "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.course.recorder",
+    "productName": "Course Recorder",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "src/fonts/**",
+      "src/models/**"
+    ],
+    "mac": {
+      "category": "public.app-category.video",
+      "target": [
+        "dir"
+      ],
+      "identity": null,
+      "extendInfo": {
+        "NSCameraUsageDescription": "המצלמה משמשת לבועת הווידאו שלך בזמן ההקלטה.",
+        "NSMicrophoneUsageDescription": "המיקרופון משמש להקלטת הקול שלך.",
+        "NSScreenCaptureUsageDescription": "צילום המסך משמש להקלטת השיעור."
+      }
+    }
+  }
+}

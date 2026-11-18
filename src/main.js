@@ -1,0 +1,368 @@
+const {
+  app, BrowserWindow, ipcMain, desktopCapturer, systemPreferences,
+  shell, screen, dialog, globalShortcut,
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { pathToFileURL } = require('url');
+const ff = require('./ffmpeg');
+const pipeline = require('./pipeline');
+const whisper = require('./whisper');
+
+// ---------- הגדרות ----------
+const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
+const DEFAULTS = {
+  outputDir: path.join(os.homedir(), 'Movies', 'Course Recordings'),
+  sourceId: null,
+  cameraId: '',
+  micId: '',
+  bubbleSize: 220,
+  bubbleShape: 'circle',
+  saveCamera: true,
+  countdown: 3,
+  mode: 'course',        // course | reel
+  reelLayout: 'split',   // cam | split
+  speaker: 'שגיב',
+};
+let settings = { ...DEFAULTS };
+try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch (_) {}
+const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+
+let control, bubble;
+const editors = new Set();
+
+const PRELOAD = path.join(__dirname, 'preload.js');
+const webPrefs = { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
+
+// ---------- חלונות ----------
+function createControl() {
+  control = new BrowserWindow({
+    width: 420, height: 720, minWidth: 380,
+    titleBarStyle: 'hiddenInset',
+    backgroundColor: '#14141a',
+    webPreferences: webPrefs,
+  });
+  // החלון הזה לא יופיע בהקלטה (macOS)
+  control.setContentProtection(true);
+  control.loadFile(path.join(__dirname, 'control.html'));
+  control.on('closed', () => { control = null; if (bubble) bubble.close(); });
+}
+
+function createBubble() {
+  const { workArea } = screen.getPrimaryDisplay();
+  const size = settings.bubbleSize;
+  bubble = new BrowserWindow({
+    width: size, height: size,
+    x: workArea.x + 40, y: workArea.y + workArea.height - size - 40,
+    frame: false, transparent: true, resizable: false, hasShadow: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false, focusable: false,
+    webPreferences: webPrefs,
+  });
+  bubble.setAlwaysOnTop(true, 'screen-saver');
+  bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  bubble.loadFile(path.join(__dirname, 'bubble.html'));
+  bubble.on('closed', () => { bubble = null; });
+}
+
+function openEditor(target) {
+  const win = new BrowserWindow({
+    width: 1280, height: 840, minWidth: 900, minHeight: 600,
+    titleBarStyle: 'hiddenInset', backgroundColor: '#14141a',
+    webPreferences: webPrefs,
+  });
+  win.__target = target; // { dir, video }
+  win.loadFile(path.join(__dirname, 'editor.html'));
+  editors.add(win);
+  win.on('closed', () => editors.delete(win));
+}
+
+// ---------- הרשאות ----------
+ipcMain.handle('perm:status', () => {
+  if (process.platform !== 'darwin') return { screen: 'granted', camera: 'granted', microphone: 'granted' };
+  return {
+    screen: systemPreferences.getMediaAccessStatus('screen'),
+    camera: systemPreferences.getMediaAccessStatus('camera'),
+    microphone: systemPreferences.getMediaAccessStatus('microphone'),
+  };
+});
+ipcMain.handle('perm:request', async () => {
+  if (process.platform !== 'darwin') return true;
+  await systemPreferences.askForMediaAccess('camera').catch(() => {});
+  await systemPreferences.askForMediaAccess('microphone').catch(() => {});
+  return true;
+});
+ipcMain.handle('perm:open-screen', () =>
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'));
+ipcMain.handle('app:relaunch', () => { app.relaunch(); app.exit(0); });
+
+// ---------- הגדרות ומקורות ----------
+ipcMain.handle('settings:get', () => settings);
+// גרסה + האם התוכנה התעדכנה עכשיו (launch.sh משאיר סימן אחרי עדכון)
+ipcMain.handle('app:info', () => {
+  const flag = path.join(__dirname, '..', '.just-updated');
+  const updated = fs.existsSync(flag);
+  if (updated) fs.rmSync(flag, { force: true });
+  return { version: app.getVersion(), updated };
+});
+ipcMain.handle('whisper:status', () => whisper.status());
+ipcMain.handle('settings:set', (_e, patch) => { settings = { ...settings, ...patch }; saveSettings(); return settings; });
+ipcMain.handle('settings:choose-dir', async () => {
+  const r = await dialog.showOpenDialog(control, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.outputDir });
+  if (!r.canceled && r.filePaths[0]) { settings.outputDir = r.filePaths[0]; saveSettings(); }
+  return settings.outputDir;
+});
+
+ipcMain.handle('sources:list', async () => {
+  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false });
+  return sources
+    .filter((s) => !/Course Recorder|Electron/.test(s.name) || s.id.startsWith('screen'))
+    .map((s) => ({ id: s.id, name: s.name, type: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.toDataURL() }));
+});
+
+// ---------- בועת מצלמה ----------
+ipcMain.handle('bubble:update', (_e, { cameraId, size, shape, visible }) => {
+  if (!bubble) createBubble();
+  if (size) {
+    const [x, y] = bubble.getPosition();
+    const [w, h] = bubble.getSize();
+    // שומר על הפינה התחתונה במקום
+    bubble.setBounds({ x, y: y + h - size, width: size, height: size });
+  }
+  bubble.webContents.send('bubble:config', { cameraId, shape });
+  if (visible) bubble.showInactive(); else bubble.hide();
+});
+
+// ---------- מצב קומפקטי בזמן הקלטה ----------
+let fullBounds = null;
+ipcMain.handle('control:compact', (_e, on) => {
+  if (!control) return;
+  if (on) {
+    fullBounds = control.getBounds();
+    const { workArea } = screen.getDisplayMatching(fullBounds);
+    const w = 330, h = 64;
+    control.setMinimumSize(200, 50);
+    control.setBounds({ x: Math.round(workArea.x + (workArea.width - w) / 2), y: workArea.y + workArea.height - h - 24, width: w, height: h });
+    control.setAlwaysOnTop(true, 'floating');
+    control.setWindowButtonVisibility?.(false);
+  } else {
+    control.setAlwaysOnTop(false);
+    control.setMinimumSize(380, 500);
+    if (fullBounds) control.setBounds(fullBounds);
+    control.setWindowButtonVisibility?.(true);
+  }
+});
+
+// ---------- הקלטה ----------
+let session = null; // { dir, title, streams: {screen, camera}, started }
+
+const sanitize = (s) => (s || '').replace(/[\/\\:*?"<>|]/g, '-').trim().slice(0, 80);
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
+}
+
+ipcMain.handle('rec:start', async (_e, { title, camera, mode, layout, sourceId }) => {
+  const oneLine = (title || '').replace(/\s*\n\s*/g, ' ').trim();
+  const name = `${stamp()}${mode === 'reel' ? ' - רילס' : ''}${oneLine ? ' - ' + sanitize(oneLine) : ''}`;
+  const dir = path.join(settings.outputDir, name);
+  fs.mkdirSync(dir, { recursive: true });
+  session = {
+    dir, title: (title || '').trim(), mode: mode || 'course', layout: layout || 'split', streams: {
+      screen: fs.createWriteStream(path.join(dir, 'raw-screen.webm')),
+      ...(camera ? { camera: fs.createWriteStream(path.join(dir, 'raw-camera.webm')) } : {}),
+    },
+  };
+  session.cursor = await startCursor(sourceId);
+  return dir;
+});
+
+ipcMain.handle('rec:chunk', (_e, kind, buf) => new Promise((resolve) => {
+  const s = session?.streams[kind];
+  if (!s) return resolve(false);
+  s.write(Buffer.from(buf), () => resolve(true));
+}));
+
+const closeStream = (s) => new Promise((r) => (s ? s.end(r) : r()));
+
+// ---------- מעקב עכבר (לזום אוטומטי בשיעורים) ----------
+async function startCursor(sourceId) {
+  if (!sourceId || !sourceId.startsWith('screen')) return null; // הקלטת חלון – בלי זום
+  let display = screen.getPrimaryDisplay();
+  try {
+    const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })).find((x) => x.id === sourceId);
+    const d = src && screen.getAllDisplays().find((x) => String(x.id) === String(src.display_id));
+    if (d) display = d;
+  } catch (_) {}
+  const b = display.bounds;
+  const c = { bounds: b, samples: [], start: Date.now(), pausedTotal: 0, pausedAt: null };
+  c.timer = setInterval(() => {
+    if (c.pausedAt) return;
+    const p = screen.getCursorScreenPoint();
+    const t = (Date.now() - c.start - c.pausedTotal) / 1000;
+    c.samples.push({ t: +t.toFixed(2), x: +((p.x - b.x) / b.width).toFixed(4), y: +((p.y - b.y) / b.height).toFixed(4) });
+  }, 100);
+  return c;
+}
+function stopCursor(c, dir) {
+  if (!c) return;
+  clearInterval(c.timer);
+  const samples = c.samples.filter((s) => s.x >= 0 && s.x <= 1 && s.y >= 0 && s.y <= 1);
+  fs.writeFileSync(path.join(dir, 'cursor.json'), JSON.stringify({ aspect: c.bounds.width / c.bounds.height, samples }));
+}
+ipcMain.handle('rec:pause', (_e, paused) => {
+  const c = session?.cursor;
+  if (!c) return;
+  if (paused && !c.pausedAt) c.pausedAt = Date.now();
+  if (!paused && c.pausedAt) { c.pausedTotal += Date.now() - c.pausedAt; c.pausedAt = null; }
+});
+
+ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
+  if (!session) return null;
+  const { dir, streams, title, mode, layout, cursor } = session;
+  stopCursor(cursor, dir);
+  await Promise.all(Object.values(streams).map(closeStream));
+  session = null;
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, mode, layout }, null, 2));
+  const send = (stage, p) => e.sender.send('rec:progress', { stage, p });
+
+  const raw = path.join(dir, 'raw-screen.webm');
+  const out = path.join(dir, 'recording.mp4');
+  send('המרה לקובץ MP4', 0);
+  // ל-webm שיוצא מ-MediaRecorder אין משך; נעריך לפי זמן ההקלטה מה-renderer
+  const total = (await ff.duration(raw)) || seconds || 0;
+  await ff.convert(raw, out, { total: total || undefined, onProgress: (p) => send('המרה לקובץ MP4', p) });
+
+  const rawCam = path.join(dir, 'raw-camera.webm');
+  if (fs.existsSync(rawCam)) {
+    send('המרת קובץ המצלמה', 0);
+    await ff.convert(rawCam, path.join(dir, 'camera.mp4')).catch(() => {});
+    fs.rmSync(rawCam, { force: true });
+  }
+  fs.rmSync(raw, { force: true });
+  // עריכה אוטומטית: ניקוי שקטים לפני פתיחת העורך, והשאר ברקע
+  send('ניקוי שקטים אוטומטי', 0.5);
+  try { await pipeline.prepare(dir, out); } catch (err) { console.warn('prepare failed', err); }
+  send('done', 1);
+  openEditor({ dir, video: out });
+  pipeline.run({ dir, video: out, mode, layout, title, speaker: settings.speaker, notify: notifyEditors })
+    .catch((err) => console.error('pipeline', err));
+  return dir;
+});
+
+ipcMain.handle('rec:cancel', async () => {
+  if (!session) return;
+  const { dir, streams } = session;
+  if (session.cursor) clearInterval(session.cursor.timer);
+  await Promise.all(Object.values(streams).map(closeStream));
+  session = null;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------- עורך ----------
+ipcMain.handle('editor:open-dialog', async () => {
+  const r = await dialog.showOpenDialog({ properties: ['openFile'], defaultPath: settings.outputDir, filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'] }] });
+  if (r.canceled || !r.filePaths[0]) return false;
+  openExisting(r.filePaths[0]);
+  return true;
+});
+function openExisting(video) {
+  const src = path.dirname(video);
+  // הקלטה של התוכנה – עובדים בתיקייה שלה. סרטון חיצוני – תיקיית עבודה מסודרת לידו
+  const own = fs.existsSync(path.join(src, 'meta.json')) || path.basename(video) === 'recording.mp4';
+  const dir = own ? src : path.join(src, `${path.basename(video).replace(/\.[^.]+$/, '')} - עריכה`);
+  fs.mkdirSync(dir, { recursive: true });
+  openEditor({ dir, video, ask: !fs.existsSync(path.join(dir, 'meta.json')) });
+}
+
+// עריכה אוטומטית לסרטון קיים, אחרי שהמשתמש בחר שיעור/רילס
+ipcMain.handle('auto:start', async (e, { mode, title, layout }) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const { dir, video } = win.__target;
+  if (pipeline.getStatus(video)?.running) return false;
+  win.__target.ask = false;
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, mode, layout, source: video }, null, 2));
+  await pipeline.prepare(dir, video);
+  pipeline.run({ dir, video, mode, layout, title, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error('pipeline', err));
+  return true;
+});
+
+
+ipcMain.handle('editor:load', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const { dir, video } = win.__target;
+  const name = path.basename(video) === 'recording.mp4' ? path.basename(dir) : path.basename(video).replace(/\.[^.]+$/, '');
+  win.setTitle(name);
+  const [dur, pk] = await Promise.all([ff.duration(video), ff.peaks(video)]);
+  let project = null;
+  try { project = JSON.parse(fs.readFileSync(pipeline.projectFile(dir, video), 'utf8')); } catch (_) {}
+  return { dir, video, name, url: pathToFileURL(video).href, duration: dur, peaks: pk, project, ask: !!win.__target.ask };
+});
+
+ipcMain.handle('editor:zooms', async (e) => {
+  const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
+  return (await pipeline.zoomInfo(dir, video)).segs;
+});
+ipcMain.handle('editor:save', (e, project) => {
+  const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
+  fs.writeFileSync(pipeline.projectFile(dir, video), JSON.stringify(project));
+});
+
+ipcMain.handle('editor:silences', (e, opts) => {
+  const { video } = BrowserWindow.fromWebContents(e.sender).__target;
+  return ff.silences(video, { ...opts, pre: require('./audio').detectPre() });
+});
+
+ipcMain.handle('editor:export', async (e, { segments, enhance, filename, zoom }) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const { dir, video } = win.__target;
+  const out = path.join(dir, `${sanitize(filename) || 'final'}.mp4`);
+  const z = zoom ? await pipeline.zoomInfo(dir, video) : { filter: null };
+  await ff.exportCut(video, segments, out, { enhance, zoom: z.filter, onProgress: (p) => e.sender.send('editor:progress', p) });
+  return out;
+});
+
+// ---------- עיבוד אוטומטי ----------
+function notifyEditors(status) {
+  for (const w of editors) if (w.__target?.video === status.video && !w.isDestroyed()) w.webContents.send('auto:update', status);
+}
+ipcMain.handle('auto:get', (e) => {
+  const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
+  const st = pipeline.getStatus(video) || { video, running: false, steps: [], outputs: [] };
+  // מוסיף רילסים שנשמרו בעבר בתיקייה
+  for (const r of pipeline.listReels(dir)) if (!st.outputs.some((o) => o.path === r.path)) st.outputs.push(r);
+  let meta = {};
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (_) {}
+  return { ...st, meta, hasCamera: fs.existsSync(path.join(dir, 'camera.mp4')) };
+});
+ipcMain.handle('reel:create', (e, { window, title, layout }) => {
+  const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
+  if (pipeline.getStatus(video)?.running) return false;
+  pipeline.reelFromEditor({ dir, video, window, title, layout, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
+  return true;
+});
+ipcMain.handle('reel:read', (_e, jsonPath) => pipeline.readReel(jsonPath));
+ipcMain.handle('reel:rerender', (e, { jsonPath, title, captions, layout, punch, bar }) => {
+  const { video } = BrowserWindow.fromWebContents(e.sender).__target;
+  if (pipeline.getStatus(video)?.running) return false;
+  pipeline.rerenderReel({ jsonPath, title, captions, layout, punch, bar, notify: notifyEditors }).catch((err) => console.error(err));
+  return true;
+});
+
+ipcMain.handle('reveal', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
+ipcMain.handle('open-url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
+
+// ---------- הפעלה ----------
+app.whenReady().then(() => {
+  createControl();
+  createBubble();
+  // קיצורי מקלדת מכל מקום במחשב
+  globalShortcut.register('CommandOrControl+Shift+R', () => control?.webContents.send('shortcut', 'toggle'));
+  globalShortcut.register('CommandOrControl+Shift+P', () => control?.webContents.send('shortcut', 'pause'));
+  if (process.env.CR_EDIT) openExisting(process.env.CR_EDIT);
+  app.on('activate', () => { if (!control) createControl(); if (!bubble) createBubble(); });
+});
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => app.quit());
