@@ -30,4 +30,12 @@ if ! open -a "$ELECTRON_APP" --args "$DIR"; then
   nohup "$ELECTRON_APP/Contents/MacOS/Electron" "$DIR" >>"$LOG" 2>&1 &
 fi
 sleep 4
-echo "running after: $(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')"
+RUNNING=$(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')
+echo "running after: $RUNNING"
+# גיבוי: אם התוכנה לא נשארה פתוחה – מפעילים ישירות ושומרים כל הודעה ביומן
+if [ -z "$RUNNING" ]; then
+  echo "--- direct start ---"
+  nohup "$ELECTRON_APP/Contents/MacOS/Electron" "$DIR" >>"$LOG" 2>&1 &
+  sleep 6
+  echo "running after direct: $(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')"
+fi
