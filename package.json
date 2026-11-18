@@ -1,6 +1,6 @@
 {
-  "name": "course-recorder",
-  "productName": "Course Recorder",
+  "name": "leadschool-videos-creator",
+  "productName": "Leadschool Videos Creator",
   "version": "1.5.0",
   "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
   "main": "src/main.js",
@@ -16,8 +16,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.course.recorder",
-    "productName": "Course Recorder",
+    "appId": "com.leadschool.videoscreator",
+    "productName": "Leadschool Videos Creator",
     "files": [
       "src/**/*",
       "package.json"

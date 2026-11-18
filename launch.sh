@@ -1,6 +1,6 @@
 #!/bin/bash
-# מפעיל את Course Recorder: מתעדכן אוטומטית מ-GitHub ואז פותח את התוכנה.
-# נקרא מהקיצור "Course Recorder" בתיקיית Applications.
+# מפעיל את Leadschool Videos Creator: מתעדכן אוטומטית מ-GitHub ואז פותח את התוכנה.
+# נקרא מהקיצור "Leadschool Videos Creator" בתיקיית Applications.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR" || exit 1

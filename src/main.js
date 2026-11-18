@@ -13,7 +13,7 @@ const whisper = require('./whisper');
 // ---------- הגדרות ----------
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = {
-  outputDir: path.join(os.homedir(), 'Movies', 'Course Recordings'),
+  outputDir: path.join(os.homedir(), 'Movies', 'Leadschool Videos'),
   sourceId: null,
   cameraId: '',
   micId: '',
@@ -26,6 +26,11 @@ const DEFAULTS = {
   speaker: 'שגיב',
 };
 let settings = { ...DEFAULTS };
+// מעבר מהשם הקודם (Course Recorder): מעתיקים הגדרות קיימות, כך שתיקיית השמירה וההעדפות נשמרות
+try {
+  const old = path.join(app.getPath('appData'), 'Course Recorder', 'settings.json');
+  if (!fs.existsSync(SETTINGS_FILE) && fs.existsSync(old)) { fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true }); fs.copyFileSync(old, SETTINGS_FILE); }
+} catch (_) {}
 try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch (_) {}
 const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 
@@ -116,7 +121,7 @@ ipcMain.handle('settings:choose-dir', async () => {
 ipcMain.handle('sources:list', async () => {
   const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false });
   return sources
-    .filter((s) => !/Course Recorder|Electron/.test(s.name) || s.id.startsWith('screen'))
+    .filter((s) => !/Leadschool Videos Creator|Course Recorder|Electron/.test(s.name) || s.id.startsWith('screen'))
     .map((s) => ({ id: s.id, name: s.name, type: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.toDataURL() }));
 });
 
