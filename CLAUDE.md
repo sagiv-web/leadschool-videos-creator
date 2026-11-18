@@ -1,0 +1,28 @@
+# Leadschool Videos Creator
+
+Personal macOS (Apple Silicon M1) Electron app for Sagiv (שגיב): records screen + webcam bubble + mic for his digital course, saves automatically, and edits automatically. Reply to him in Hebrew. Everything must stay **free and local** – he explicitly does not want paid APIs (no OpenAI/Claude API calls inside the app).
+
+## How he gets updates
+- Code lives here; on his Mac it is cloned at `~/LeadschoolVideosCreator`.
+- `/Applications/Leadschool Videos Creator.app` is a tiny osacompile applet that runs `launch.sh`.
+- `launch.sh` (runs from a temp copy of itself) → `git pull` → `npm install` if the lockfile changed → makes sure Electron/ffmpeg binaries exist → starts the bundled Electron binary **directly** (not `open -a`: an old Electron v8 is installed on his Mac and LaunchServices opened it instead).
+- So: push to `main` = he gets it on next app launch. Changes to `launch.sh` itself apply one launch later.
+- New npm (Homebrew node) **blocks install scripts**, so `electron` and `ffmpeg-static` postinstall never run. `launch.sh`/`התקנה.command` download Electron directly from GitHub releases and unzip with `ditto -xk` (keeps framework symlinks).
+- Bump `version` in package.json for user-visible changes (shown in the header; "✨ התוכנה עודכנה" banner appears after an update).
+
+## Architecture (src/)
+- `main.js` – windows (control, camera bubble, editors), IPC, recording session (chunks streamed to disk), cursor sampling for auto-zoom, single-instance lock.
+- `control.html/js` – recorder UI. Pressing record asks **שיעור לקורס / רילס** (reel: 2-line title + layout cam/split).
+- `editor.html/js` – timeline editor (waveform, cut/delete, silence removal, undo), auto-edit status panel, reel creation from selection, caption/title editor modal. Opening an existing video asks course/reel and runs the same pipeline; outputs go to `<name> - עריכה/` next to the source.
+- `pipeline.js` – automatic editing after recording: silence detection (on RNNoise-denoised audio) → course: export final with audio enhancement + cursor zoom; reel: local transcription → captions → render.
+- `reels.js` – 1080x1920 reel render: layouts cam/split/screen, punch zooms (100↔112%), progress bar, ASS captions.
+- `audio.js` – voice chain: highpass, RNNoise (`src/models/sh.rnnn`), gate, EQ, de-esser, compressor, limiter, two-pass linear loudnorm (−14 LUFS reels, −16 course).
+- `zoom.js` – cursor-dwell detection + zoom graph. Use scale(eval=frame)+**overlay** on a fixed canvas; `crop` does not follow mid-stream size changes (it zoomed to the top-left corner).
+- `whisper.js` – local Hebrew transcription with Homebrew `whisper-cli` + ivrit-ai ggml model in `~/Library/Application Support/Leadschool Videos Creator/models/ggml-he.bin`.
+- `ffmpeg.js` – ffmpeg helpers (h264_videotoolbox with libx264 fallback).
+
+## Reel house style (from his sagiv-reels-edit skill)
+Heebo 900 captions (white, black outline, pop-in `\fscx85\fscy85\t(0,80,\fscx100\fscy100)`), Heebo 800 title on a black box at the top, max 4 words / 20 chars per caption, no 1-word orphans, numbers as digits with ₪ (kept attached to the number), spell his name שגיב (fix סגיב). Wrap each ASS line in RLM (U+200F) so Hebrew with numbers/₪ renders RTL. Output name: `שגיב - <title> - כתוביות.mp4`.
+
+## Testing in a Linux container
+`xvfb-run -a node_modules/.bin/electron --no-sandbox <test-script>` with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`; Hugging Face is unreachable there, so fake `whisper-cli` on PATH and put a dummy model in `~/.config/Electron/models/`. macOS-only parts (content protection, TCC permissions, VideoToolbox, the launcher) can only be verified on his Mac – say so.
