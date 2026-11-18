@@ -4,6 +4,17 @@
 set -e
 REPO="sagiv-web/leadschool-videos-creator"
 DEST="$HOME/LeadschoolVideosCreator"
+fetch_electron() {
+  # מוריד את Electron ישירות מ-GitHub ופותח עם ditto (שומר על ה-symlinks של ה-Framework)
+  local E="$1/node_modules/electron" V A
+  V=$(node -p "require('$E/package.json').version") || return 1
+  A=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+  rm -rf "$E/dist" && mkdir -p "$E/dist"
+  curl -fL --progress-bar -o /tmp/cr-electron.zip "https://github.com/electron/electron/releases/download/v$V/electron-v$V-darwin-$A.zip" &&
+    ditto -xk /tmp/cr-electron.zip "$E/dist" &&
+    printf "Electron.app/Contents/MacOS/Electron" > "$E/path.txt"
+  rm -f /tmp/cr-electron.zip
+}
 echo "🎬 התקנת Leadschool Videos Creator"
 echo
 
@@ -40,7 +51,7 @@ cd "$DEST"
 npm install --no-audit --no-fund
 # npm חדש חוסם סקריפטי התקנה – מורידים את Electron ו-ffmpeg ישירות
 FW="node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
-[ -e "$FW" ] || { rm -rf node_modules/electron/dist; node node_modules/electron/install.js; }
+[ -e "$FW" ] || fetch_electron "$DEST"
 [ -x node_modules/ffmpeg-static/ffmpeg ] || node node_modules/ffmpeg-static/install.js
 shasum package-lock.json | cut -d' ' -f1 > .lock-hash
 chmod +x launch.sh

@@ -2,11 +2,29 @@
 # מפעיל את Leadschool Videos Creator: מתעדכן אוטומטית מ-GitHub ואז פותח את התוכנה.
 # נקרא מהקיצור "Leadschool Videos Creator" בתיקיית Applications.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-DIR="$(cd "$(dirname "$0")" && pwd)"
+# רץ מעותק זמני: git pull עלול לשנות את הקובץ הזה באמצע הריצה
+if [ -z "$CR_LAUNCH_COPY" ]; then
+  SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+  cp "$0" /tmp/cr-launch.sh
+  CR_LAUNCH_COPY=1 exec bash /tmp/cr-launch.sh "$SRC_DIR"
+fi
+DIR="$1"
 cd "$DIR" || exit 1
 LOG="$DIR/.launch.log"
 exec >"$LOG" 2>&1
 echo "launch $(date)"
+
+fetch_electron() {
+  # מוריד את Electron ישירות מ-GitHub ופותח עם ditto (שומר על ה-symlinks של ה-Framework)
+  local E="$1/node_modules/electron" V A
+  V=$(node -p "require('$E/package.json').version") || return 1
+  A=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+  rm -rf "$E/dist" && mkdir -p "$E/dist"
+  curl -fL --progress-bar -o /tmp/cr-electron.zip "https://github.com/electron/electron/releases/download/v$V/electron-v$V-darwin-$A.zip" &&
+    ditto -xk /tmp/cr-electron.zip "$E/dist" &&
+    printf "Electron.app/Contents/MacOS/Electron" > "$E/path.txt"
+  rm -f /tmp/cr-electron.zip
+}
 
 # 1. עדכון (אם אין אינטרנט – ממשיכים עם הגרסה הקיימת)
 BEFORE=$(git rev-parse HEAD 2>/dev/null)
@@ -24,8 +42,7 @@ fi
 FW="$DIR/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
 if [ ! -e "$FW" ]; then
   echo "electron missing – downloading"
-  rm -rf node_modules/electron/dist "$HOME/Library/Caches/electron"
-  node node_modules/electron/install.js
+  fetch_electron "$DIR"
 fi
 if [ ! -x node_modules/ffmpeg-static/ffmpeg ]; then
   echo "ffmpeg missing – downloading"
