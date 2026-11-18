@@ -20,5 +20,14 @@ if [ ! -d node_modules ] || [ "$LOCK_HASH" != "$(cat .lock-hash 2>/dev/null)" ];
   npm install --no-audit --no-fund && echo "$LOCK_HASH" > .lock-hash
 fi
 
-# 3. פתיחה דרך LaunchServices – כך מק משייך את ההרשאות לתוכנה עצמה ולא לקיצור
-open -n -a "$DIR/node_modules/electron/dist/Electron.app" --args "$DIR"
+# 3. פתיחה דרך LaunchServices – כך מק משייך את ההרשאות לתוכנה עצמה ולא לקיצור.
+#    אם התוכנה כבר פתוחה – מק פשוט מציג אותה.
+ELECTRON_APP="$DIR/node_modules/electron/dist/Electron.app"
+echo "version $(git log -1 --format=%h 2>/dev/null) | electron: $(ls -d "$ELECTRON_APP" 2>&1)"
+echo "running before: $(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')"
+if ! open -a "$ELECTRON_APP" --args "$DIR"; then
+  echo "open failed – starting directly"
+  nohup "$ELECTRON_APP/Contents/MacOS/Electron" "$DIR" >>"$LOG" 2>&1 &
+fi
+sleep 4
+echo "running after: $(pgrep -f "$ELECTRON_APP" | tr '\n' ' ')"

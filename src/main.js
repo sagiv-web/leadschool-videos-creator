@@ -360,14 +360,28 @@ ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
 ipcMain.handle('open-url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
 
 // ---------- הפעלה ----------
+// עותק אחד בלבד: פתיחה נוספת מציגה את החלון הקיים (במקום עותק נסתר ברקע)
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showControl());
+}
+function showControl() {
+  if (!control) createControl();
+  if (control.isMinimized()) control.restore();
+  control.show();
+  control.focus();
+  app.focus({ steal: true });
+}
 app.whenReady().then(() => {
+  console.log('ready', app.getVersion());
   createControl();
   createBubble();
   // קיצורי מקלדת מכל מקום במחשב
   globalShortcut.register('CommandOrControl+Shift+R', () => control?.webContents.send('shortcut', 'toggle'));
   globalShortcut.register('CommandOrControl+Shift+P', () => control?.webContents.send('shortcut', 'pause'));
   if (process.env.CR_EDIT) openExisting(process.env.CR_EDIT);
-  app.on('activate', () => { if (!control) createControl(); if (!bubble) createBubble(); });
+  app.on('activate', () => { showControl(); if (!bubble) createBubble(); });
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());
