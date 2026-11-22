@@ -9,6 +9,7 @@ const { pathToFileURL } = require('url');
 const ff = require('./ffmpeg');
 const pipeline = require('./pipeline');
 const whisper = require('./whisper');
+const instructions = require('./instructions');
 
 // ---------- הגדרות ----------
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
@@ -252,13 +253,9 @@ ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
     const cam = path.join(dir, 'camera.mp4');
     try { fs.linkSync(out, cam); } catch (_) { try { fs.copyFileSync(out, cam); } catch (__) {} }
   }
-  // עריכה אוטומטית: ניקוי שקטים לפני פתיחת העורך, והשאר ברקע
-  send('ניקוי שקטים אוטומטי', 0.5);
-  try { await pipeline.prepare(dir, out, mode); } catch (err) { console.warn('prepare failed', err); }
+  // העורך נפתח ושואל איך לערוך – העריכה האוטומטית מתחילה אחרי התשובה
   send('done', 1);
-  openEditor({ dir, video: out });
-  pipeline.run({ dir, video: out, mode, layout, title, speaker: settings.speaker, notify: notifyEditors })
-    .catch((err) => console.error('pipeline', err));
+  openEditor({ dir, video: out, pending: { mode, title, layout } });
   return dir;
 });
 
@@ -288,14 +285,24 @@ function openExisting(video) {
 }
 
 // עריכה אוטומטית לסרטון קיים, אחרי שהמשתמש בחר שיעור/רילס
-ipcMain.handle('auto:start', async (e, { mode, title, layout }) => {
+// פענוח הוראות העריכה (לתצוגה "הבנתי: ..." בזמן הקלדה)
+ipcMain.handle('instr:parse', (_e, text) => instructions.parse(text).understood);
+
+ipcMain.handle('auto:start', async (e, { mode, title, layout, text = '' }) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const { dir, video } = win.__target;
   if (pipeline.getStatus(video)?.running) return false;
   win.__target.ask = false;
-  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, mode, layout, source: video }, null, 2));
-  await pipeline.prepare(dir, video, mode);
-  pipeline.run({ dir, video, mode, layout, title, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error('pipeline', err));
+  win.__target.pending = null;
+  const { opts, understood } = instructions.parse(text);
+  // זוכרים את ההוראות האחרונות לכל סוג סרטון
+  settings.lastInstr = { ...(settings.lastInstr || {}), [mode]: text };
+  saveSettings();
+  let meta = {};
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (_) {}
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ ...meta, title, mode, layout, sourceFile: video, instructions: text, understood }, null, 2));
+  await pipeline.prepare(dir, video, mode, opts);
+  pipeline.run({ dir, video, mode, layout, title, speaker: settings.speaker, notify: notifyEditors, opts }).catch((err) => console.error('pipeline', err));
   return true;
 });
 
@@ -308,7 +315,7 @@ ipcMain.handle('editor:load', async (e) => {
   const [dur, pk] = await Promise.all([ff.duration(video), ff.peaks(video)]);
   let project = null;
   try { project = JSON.parse(fs.readFileSync(pipeline.projectFile(dir, video), 'utf8')); } catch (_) {}
-  return { dir, video, name, url: pathToFileURL(video).href, duration: dur, peaks: pk, project, ask: !!win.__target.ask };
+  return { dir, video, name, url: pathToFileURL(video).href, duration: dur, peaks: pk, project, ask: !!win.__target.ask, pending: win.__target.pending || null, lastInstr: settings.lastInstr || {} };
 });
 
 ipcMain.handle('editor:zooms', async (e) => {

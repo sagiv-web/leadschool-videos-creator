@@ -289,7 +289,7 @@ window.addEventListener('resize', resize);
 
 // ---------- מקלדת ----------
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if ((e.target.tagName === 'INPUT' && e.target.type === 'text') || e.target.tagName === 'TEXTAREA') return;
   const k = e.key.toLowerCase();
   const mod = e.metaKey || e.ctrlKey;
   if (k === ' ') { e.preventDefault(); actions.play(); }
@@ -415,12 +415,48 @@ document.querySelectorAll('#askEd .choice').forEach((c) => c.onclick = () => {
   (aeMode === 'course' ? $('aeLesson') : $('aeT1')).focus();
 });
 $('aeSkip').onclick = () => $('askEd').classList.remove('show');
-$('aeGo').onclick = async () => {
+$('aeGo').onclick = () => {
   const title = aeMode === 'reel' ? [$('aeT1').value.trim(), $('aeT2').value.trim()].filter(Boolean).join('\n') : $('aeLesson').value.trim();
   $('askEd').classList.remove('show');
+  openInstr({ mode: aeMode, title, layout: 'split' });
+};
+
+// ---------- "איך לערוך?" – הוראות עריכה בטקסט חופשי ----------
+const CHIPS = {
+  reel: ['חיתוכים מהירים', 'קצב רגוע', 'בלי כתוביות', 'כתוביות גדולות', 'הדגשה בכחול', 'בלי הדגשה', 'בלי זומים', 'בלי פס התקדמות', 'בלי כותרת', 'תשאיר את האממ', 'תוריד 2 שניות מההתחלה'],
+  course: ['בלי חיתוך שקטים', 'קצב רגוע', 'חיתוכים מהירים', 'בלי זומים', 'זום עדין', 'זום חזק', 'סאונד מקורי', 'תוריד 3 שניות מההתחלה', 'תוריד 3 שניות מהסוף'],
+};
+let instrCtx = null, lastInstr = {}, parseTimer = null;
+function openInstr(ctx) {
+  instrCtx = ctx;
+  $('inTitle').textContent = ctx.mode === 'reel' ? '✨ איך לערוך את הרילס?' : '✨ איך לערוך את השיעור?';
+  $('inText').value = lastInstr[ctx.mode] || '';
+  $('inChips').innerHTML = CHIPS[ctx.mode === 'reel' ? 'reel' : 'course'].map((c) => `<button data-chip="${esc(c)}">+ ${esc(c)}</button>`).join('');
+  $('inChips').querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => {
+    const v = $('inText').value.trim();
+    $('inText').value = v ? `${v.replace(/[,،]\s*$/, '')}, ${b.dataset.chip}` : b.dataset.chip;
+    showUnderstood();
+  });
+  $('instr').classList.add('show');
+  showUnderstood();
+  $('inText').focus();
+}
+async function showUnderstood() {
+  const text = $('inText').value.trim();
+  const u = await api.parseInstructions(text);
+  const el = $('inUnderstood');
+  el.classList.toggle('none', !u.length);
+  el.textContent = !text ? 'עריכה רגילה (ברירת המחדל).' : u.length ? '✓ הבנתי: ' + u.join(' · ') : 'לא זיהיתי הוראות מוכרות – אערוך כרגיל. נסה ניסוח כמו בכפתורים.';
+}
+$('inText').addEventListener('input', () => { clearTimeout(parseTimer); parseTimer = setTimeout(showUnderstood, 250); });
+$('inText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('inGo').click(); });
+$('inDefault').onclick = () => { $('inText').value = ''; $('inGo').click(); };
+$('inGo').onclick = async () => {
+  const ctx = instrCtx;
+  $('instr').classList.remove('show');
   $('autoSteps').innerHTML = '<div class="small muted"><span class="spin">◌</span> מנקה שקטים…</div>';
-  if (!(await api.autoStart({ mode: aeMode, title, layout: 'split' }))) return alert('תהליך אחר עדיין רץ');
-  // טוען את חיתוכי השקט שהתוכנה סימנה
+  if (!(await api.autoStart({ ...ctx, text: $('inText').value.trim() }))) return alert('תהליך אחר עדיין רץ');
+  // טוען את החיתוכים שהתוכנה סימנה
   const d = await api.editorLoad();
   if (d.project?.segs?.length) { undoStack.push(snapshot()); segs = d.project.segs; changed(); }
 };
@@ -440,7 +476,9 @@ $('aeGo').onclick = async () => {
     if (st.enhance != null) $('enhance').checked = st.enhance;
     if (st.outName) $('outName').value = st.outName;
   }
+  lastInstr = data.lastInstr || {};
   if (data.ask) openAskEd(data.name);
+  else if (data.pending) openInstr(data.pending);
   api.editorZooms().then((z) => {
     zooms = z || [];
     $('zoomRow').hidden = !zooms.length;

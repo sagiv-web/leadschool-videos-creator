@@ -42,7 +42,14 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .spin { display: inline-block; animation: spin 1s linear infinite; }
   #modal { position: fixed; inset: 0; background: rgba(10,10,14,.8); display: none; align-items: center; justify-content: center; z-index: 8; }
-  #modal.show, #askEd.show { display: flex; }
+  #modal.show, #askEd.show, #instr.show { display: flex; }
+  #instr { position: fixed; inset: 0; background: rgba(10,10,14,.85); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #inText { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; resize: vertical; outline: none; -webkit-user-select: text; user-select: text; }
+  #inText:focus { border-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { padding: 5px 10px; font-size: 12px; border-radius: 99px; }
+  .understood { font-size: 13px; color: var(--green); min-height: 20px; line-height: 1.7; }
+  .understood.none { color: var(--muted); }
   #askEd { position: fixed; inset: 0; background: rgba(10,10,14,.85); display: none; align-items: center; justify-content: center; z-index: 9; }
   .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 8px; font-size: 15px; font-weight: 600; border-radius: 14px; }
@@ -150,6 +157,18 @@
   <div class="row">
     <button id="aeSkip" class="ghost">רק לפתוח בעורך</button>
     <button id="aeGo" class="primary" style="flex:1" disabled>✨ התחל עריכה אוטומטית</button>
+  </div>
+</div></div>
+
+<div id="instr"><div class="mbox">
+  <h1 id="inTitle">✨ איך לערוך?</h1>
+  <div class="small muted">כתוב במילים שלך מה אתה רוצה – או לחץ על הכפתורים. אפשר גם להשאיר ריק ולערוך כרגיל.</div>
+  <textarea id="inText" rows="3" placeholder="לדוגמה: חיתוכים מהירים, הדגשה בכחול, בלי פס התקדמות"></textarea>
+  <div id="inChips" class="chips"></div>
+  <div id="inUnderstood" class="understood"></div>
+  <div class="row">
+    <button id="inDefault" class="ghost">ערוך כרגיל</button>
+    <button id="inGo" class="primary" style="flex:1">✨ התחל עריכה</button>
   </div>
 </div></div>
 

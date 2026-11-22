@@ -15,7 +15,7 @@ const FOLLOW_RADIUS = 0.2; // כל עוד העכבר נשאר באזור הזה 
 const dist = (a, b, aspect) => Math.hypot((a.x - b.x) * aspect, a.y - b.y) / aspect;
 
 // samples: [{t, x, y}] מנורמלים 0..1, aspect = רוחב/גובה של המסך
-function detect(samples, aspect = 16 / 9) {
+function detect(samples, aspect = 16 / 9, z = Z) {
   if (!samples || samples.length < 10) return [];
   const segs = [];
   let i = 0;
@@ -49,12 +49,12 @@ function detect(samples, aspect = 16 / 9) {
     if (last && s.a < last.b + RAMP_OUT) last.b = Math.max(last.a + 1, s.a - RAMP_OUT);
     out.push({ ...s });
   }
-  return out.filter((s) => s.b - s.a >= 1.2).map((s) => ({ a: s.a, b: s.b, path: cameraPath(samples, s, aspect) }));
+  return out.filter((s) => s.b - s.a >= 1.2).map((s) => ({ a: s.a, b: s.b, path: cameraPath(samples, s, aspect, z) }));
 }
 
 // מצלמה וירטואלית: נעה רק כשהעכבר יוצא מהאזור המרכזי של התמונה המוגדלת, ובהחלקה
-function cameraPath(samples, seg, aspect) {
-  const view = 1 / Z;                 // גודל התמונה המוגדלת (חלק מהמסך)
+function cameraPath(samples, seg, aspect, z = Z) {
+  const view = 1 / z;                 // גודל התמונה המוגדלת (חלק מהמסך)
   const dead = view * 0.28;           // אזור מת סביב המרכז
   const pts = samples.slice(seg.i0, seg.i1 + 1);
   let cx = pts[0].x, cy = pts[0].y;
@@ -115,12 +115,12 @@ function zoomGraph({ inL, outL, W, H, z, cx = '0.5', cy = '0.5' }) {
 }
 
 // זום לעכבר: מחזיר חלקי גרף (או [] אם אין זומים). W,H = גודל הפלט
-function graph(segs, W, H, inL, outL) {
+function graph(segs, W, H, inL, outL, zl = Z) {
   if (!segs.length) return [];
   const outside = `(1-(${segs.map(inside).join('+')}))`;
   return zoomGraph({
     inL, outL, W, H,
-    z: `(1+${(Z - 1).toFixed(2)}*(${segs.map(rampExpr).join('+')}))`,
+    z: `(1+${(zl - 1).toFixed(2)}*(${segs.map(rampExpr).join('+')}))`,
     cx: `(${segs.map((s) => `${inside(s)}*${pathExpr(s, 'x')}`).join('+')}+0.5*${outside})`,
     cy: `(${segs.map((s) => `${inside(s)}*${pathExpr(s, 'y')}`).join('+')}+0.5*${outside})`,
   });

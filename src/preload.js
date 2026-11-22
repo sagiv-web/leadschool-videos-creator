@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('api', {
   whisperStatus: invoke('whisper:status'),
   autoGet: invoke('auto:get'),
   autoStart: invoke('auto:start'),
+  parseInstructions: invoke('instr:parse'),
   reelCreate: invoke('reel:create'),
   reelRead: invoke('reel:read'),
   reelRerender: invoke('reel:rerender'),

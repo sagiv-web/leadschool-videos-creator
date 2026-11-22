@@ -156,7 +156,7 @@ async function exportCut(input, segments, output, { enhance = true, onProgress, 
   const audio = await hasAudio(input);
   const expr = segments.map(([s, e]) => `between(t,${s.toFixed(3)},${e.toFixed(3)})`).join('+');
   const total = segments.reduce((a, [s, e]) => a + (e - s), 0);
-  const zparts = zoom?.segs?.length ? require('./zoom').graph(zoom.segs, zoom.w, zoom.h, 'v0', 'vz') : [];
+  const zparts = zoom?.segs?.length ? require('./zoom').graph(zoom.segs, zoom.w, zoom.h, 'v0', 'vz', zoom.z) : [];
   // הפלט הסופי תמיד עד 1920 רוחב (הזום כבר מייצר בגודל הזה, ישירות מהמקור החד)
   let graph = (zparts.length ? `[0:v]fps=30[v0];${zparts.join(';')};[vz]` : '[0:v]fps=30,') +
     `select='${expr}',setpts=N/30/TB,scale='min(1920,iw)':-2:flags=lanczos,format=yuv420p[v]`;

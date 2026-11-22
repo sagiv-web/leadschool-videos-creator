@@ -133,13 +133,15 @@ const HIGHLIGHT = '&H000AD6FF&'; // צהוב (#FFD60A, בפורמט BGR של ASS
 const SPLIT_TOP = 880;           // גובה המצלמה בפריסת "אני + מסך"
 const SPLIT_SCREEN_Y = 900;      // איפה מתחיל המסך בפריסה הזו
 
-function buildAss({ captions, title, duration, layout }) {
+function buildAss({ captions, title, duration, layout, style = {} }) {
+  const size = { s: 88, m: 104, l: 124 }[style.size || 'm'] || 104;
+  const hl = style.highlight === false ? null : (require('./instructions').ASS_COLORS[style.color] || HIGHLIGHT);
   const subMargin = layout === 'split' ? 1920 - SPLIT_TOP + 10 : 720;
   const lines = [
     '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Sub,Heebo900,104,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,7,3,2,90,150,${subMargin},-1`,
+    `Style: Sub,Heebo900,${size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,7,3,2,90,150,${subMargin},-1`,
     'Style: Title,Heebo800,74,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,3,24,0,8,90,150,290,-1',
     '', '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -151,13 +153,13 @@ function buildAss({ captions, title, duration, layout }) {
   for (const c of captions) {
     const tokens = c.text.split(' ').filter(Boolean);
     // הדגשת מילה – רק אם מספר המילים לא השתנה בעריכה ידנית
-    if (c.words && c.words.length === tokens.length && tokens.length > 1) {
+    if (hl && c.words && c.words.length === tokens.length && tokens.length > 1) {
       for (let i = 0; i < tokens.length; i++) {
         const s0 = i === 0 ? c.s : Math.max(c.s, c.words[i].s);
         const e0 = i === tokens.length - 1 ? c.e : Math.min(c.e, c.words[i + 1].s);
         if (e0 - s0 < 0.02) continue;
         // כל מילה עם תגית צבע משלה: מנוע הכתוביות מסדר כל קטע בנפרד, וקטע של כמה מילים היה מתהפך
-        const txt = tokens.map((tk, j) => `{\\c${j === i ? HIGHLIGHT : '&HFFFFFF&'}}${clean(tk)}`).join(' ');
+        const txt = tokens.map((tk, j) => `{\\c${j === i ? hl : '&HFFFFFF&'}}${clean(tk)}`).join(' ');
         lines.push(`Dialogue: 0,${assTime(s0)},${assTime(e0)},Sub,,0,0,0,,${i === 0 ? POP : ''}${RLM}${txt}${RLM}`);
       }
     } else {
@@ -219,7 +221,7 @@ function cutFades(ranges) {
 
 // ---------- רינדור ----------
 // layout: 'cam' (רק מצלמה), 'split' (מצלמה למעלה + מסך למטה), 'screen' (רק מסך / סרטון מהטלפון)
-async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true }) {
+async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true, style = {} }) {
   if (!camera || !fs.existsSync(camera)) layout = 'screen';
   const total = ranges.reduce((a, [s, e]) => a + e - s, 0);
   const expr = ranges.map(([s, e]) => `between(t,${s.toFixed(3)},${e.toFixed(3)})`).join('+');
@@ -228,7 +230,7 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   const tmp = path.join(os.tmpdir(), `cr-reel-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   fs.mkdirSync(tmp, { recursive: true });
   const ass = path.join(tmp, 'subs.ass');
-  fs.writeFileSync(ass, buildAss({ captions, title, duration: total, layout }));
+  fs.writeFileSync(ass, buildAss({ captions, title, duration: total, layout, style }));
 
   const segs = punch ? punchIntervals(ranges, captions) : [];
   const g = [];

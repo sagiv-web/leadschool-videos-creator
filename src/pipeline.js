@@ -6,19 +6,22 @@ const whisper = require('./whisper');
 const reels = require('./reels');
 const audio = require('./audio');
 const zoom = require('./zoom');
+const instructions = require('./instructions');
+const ZOOM_LEVEL = { soft: 1.45, normal: 1.8, strong: 2.2 };
 
 // זומים לעכבר מתוך cursor.json (נשמר בזמן הקלטת מסך)
-async function zoomInfo(dir, video) {
+async function zoomInfo(dir, video, strength = 'normal') {
+  const zl = ZOOM_LEVEL[strength] || ZOOM_LEVEL.normal;
   const f = path.join(dir, 'cursor.json');
   if (!fs.existsSync(f)) return { segs: [], filter: null };
   try {
     const { aspect, samples } = JSON.parse(fs.readFileSync(f, 'utf8'));
-    const segs = zoom.detect(samples, aspect);
+    const segs = zoom.detect(samples, aspect, zl);
     const d = await ff.dimensions(video);
     // גודל הפלט: עד 1920 רוחב, באותו יחס כמו המקור
     const w = d ? Math.min(1920, d.w) : 1920;
     const h = d ? 2 * Math.round((w * d.h / d.w) / 2) : 1080;
-    return { segs, filter: d && segs.length ? { segs, w, h } : null };
+    return { segs, filter: d && segs.length ? { segs, w, h, z: zl } : null };
   } catch (_) { return { segs: [], filter: null }; }
 }
 
@@ -129,11 +132,15 @@ function newStatus(video, steps, notify) {
 }
 
 // ---------- שלב 1: ניקוי שקטים (לפני פתיחת העורך) ----------
-async function prepare(dir, video, mode = 'course') {
-  const P = mode === 'reel' ? REEL_SILENCE : SILENCE;
+// קצבי חיתוך לפי ההוראות: auto = לפי סוג הסרטון
+const LOOSE_SILENCE = { noiseDb: -38, minDur: 1.3, pad: 0.3 };
+async function prepare(dir, video, mode = 'course', opts = instructions.DEFAULTS) {
+  const P = opts.silence === 'tight' ? REEL_SILENCE : opts.silence === 'loose' ? LOOSE_SILENCE : mode === 'reel' ? REEL_SILENCE : SILENCE;
   const D = await ff.duration(video);
-  const list = await ff.silences(video, { ...P, pre: audio.detectPre() });
-  const kept = keptFromSilences(list, D, P.pad);
+  const list = opts.silence === 'off' ? [] : await ff.silences(video, { ...P, pre: audio.detectPre() });
+  let kept = keptFromSilences(list, D, P.pad);
+  // חיתוך התחלה/סוף לפי בקשה ("תוריד 3 שניות מההתחלה")
+  if (opts.trimStart || opts.trimEnd) kept = reels.clipRanges(kept, opts.trimStart || 0, D - (opts.trimEnd || 0));
   fs.writeFileSync(projectFile(dir, video), JSON.stringify({
     segs: segsFromKept(kept, D),
     settings: { noise: P.noiseDb, minDur: P.minDur, pad: P.pad, enhance: true },
@@ -153,21 +160,24 @@ async function transcribeStep(s, video, window) {
 }
 
 // ---------- רילס: בנייה, שמירת פרויקט לעריכה, ורינדור מחדש ----------
-async function buildReel({ s, id, dir, video, ranges, words, title, layout, speaker }) {
+async function buildReel({ s, id, dir, video, ranges, words, title, layout, speaker, opts = instructions.DEFAULTS }) {
   const camera = fs.existsSync(path.join(dir, 'camera.mp4')) ? path.join(dir, 'camera.mp4') : null;
+  if (opts.layout) layout = opts.layout;
   // מסירים מילות מילוי ("אממ", "אהה") מהסרטון עצמו – לא רק מהכתוביות
-  if (words) ranges = reels.subtractRanges(ranges, reels.fillerCuts(words));
-  const captions = (words ? reels.buildCaptions(words, ranges) : []).map((c) => ({ ...c, text: fixText(c.text, speaker) }));
-  const t = splitTitle(title);
+  if (words && opts.fillers !== false) ranges = reels.subtractRanges(ranges, reels.fillerCuts(words));
+  const captions = (words && opts.captions !== false ? reels.buildCaptions(words, ranges) : []).map((c) => ({ ...c, text: fixText(c.text, speaker) }));
+  const t = opts.titleOn === false ? ['', ''] : splitTitle(title);
+  const style = { highlight: opts.highlight !== false, color: opts.color, size: opts.captionSize };
+  const punch = opts.punch !== false, bar = opts.bar !== false;
   const reelDir = path.join(dir, 'reels');
   fs.mkdirSync(reelDir, { recursive: true });
   const name = sanitize(t.filter(Boolean).join(' ')) || `רילס ${new Date().toTimeString().slice(0, 5).replace(':', '.')}`;
   let out = path.join(reelDir, `${speaker ? speaker + ' - ' : ''}${name} - כתוביות.mp4`);
-  const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch: true, bar: true };
+  const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch, bar, style };
   const jsonPath = out.replace(/\.mp4$/, '.reel.json');
   fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
   s.start(id, 'מרנדר…');
-  await reels.renderReel({ screen: video, camera, ranges, captions, title: t, layout: proj.layout, out, punch: true, bar: true, onProgress: (p) => s.progress(id, p) });
+  await reels.renderReel({ screen: video, camera, ranges, captions, title: t, layout: proj.layout, out, punch, bar, style, onProgress: (p) => s.progress(id, p) });
   s.done(id);
   s.output({ kind: 'reel', path: out, json: jsonPath, title: t.filter(Boolean).join(' ') });
 }
@@ -183,7 +193,7 @@ async function rerenderReel({ jsonPath, title, captions, layout, punch, bar, not
   const s = newStatus(proj.video, [['reel', 'רינדור מחדש של הרילס']], notify);
   try {
     s.start('reel');
-    await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out: proj.out, punch: proj.punch !== false, bar: proj.bar !== false, onProgress: (p) => s.progress('reel', p) });
+    await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out: proj.out, punch: proj.punch !== false, bar: proj.bar !== false, style: proj.style || {}, onProgress: (p) => s.progress('reel', p) });
     s.done('reel');
     s.output({ kind: 'reel', path: proj.out, json: jsonPath, title: proj.title.filter(Boolean).join(' ') });
   } catch (e) { s.fail('reel', e); }
@@ -191,7 +201,7 @@ async function rerenderReel({ jsonPath, title, captions, layout, punch, bar, not
 }
 
 // ---------- התהליך המלא אחרי הקלטה ----------
-async function run({ dir, video, mode, layout, title, speaker, notify }) {
+async function run({ dir, video, mode, layout, title, speaker, notify, opts = instructions.DEFAULTS }) {
   const D = await ff.duration(video);
   const kept = keptFromProject(dir, video, D);
 
@@ -199,11 +209,15 @@ async function run({ dir, video, mode, layout, title, speaker, notify }) {
     const s = newStatus(video, [['silence', 'ניקוי שקטים'], ['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'בניית הרילס – כתוביות, כותרת, סאונד']], notify);
     s.done('silence');
     let words = null;
-    try {
-      words = await transcribeStep(s, video, null);
-      fs.writeFileSync(path.join(dir, 'transcript.json'), JSON.stringify(words));
-    } catch (e) { s.fail('transcribe', e); }
-    try { await buildReel({ s, id: 'reel', dir, video, ranges: kept, words, title, layout, speaker }); } catch (e) { s.fail('reel', e); }
+    if (opts.captions === false && opts.fillers === false) {
+      s.skip('transcribe', 'לא נדרש (בלי כתוביות)');
+    } else {
+      try {
+        words = await transcribeStep(s, video, null);
+        fs.writeFileSync(path.join(dir, 'transcript.json'), JSON.stringify(words));
+      } catch (e) { s.fail('transcribe', e); }
+    }
+    try { await buildReel({ s, id: 'reel', dir, video, ranges: kept, words, title, layout, speaker, opts }); } catch (e) { s.fail('reel', e); }
     s.finish();
     return;
   }
@@ -213,9 +227,9 @@ async function run({ dir, video, mode, layout, title, speaker, notify }) {
   try {
     s.start('final');
     const out = path.join(dir, `${sanitize(title) || 'שיעור'} - final.mp4`);
-    const z = await zoomInfo(dir, video);
-    s.progress('final', 0, 'מנתח סאונד…');
-    await ff.exportCut(video, kept, out, { enhance: true, zoom: z.filter, onProgress: (p) => s.progress('final', p, `מייצא… ${Math.round(p * 100)}%`) });
+    const z = opts.cursorZoom === false ? { segs: [], filter: null } : await zoomInfo(dir, video, opts.zoomStrength);
+    s.progress('final', 0, opts.enhance === false ? 'מייצא…' : 'מנתח סאונד…');
+    await ff.exportCut(video, kept, out, { enhance: opts.enhance !== false, zoom: z.filter, onProgress: (p) => s.progress('final', p, `מייצא… ${Math.round(p * 100)}%`) });
     s.done('final', z.segs.length ? `כולל ${z.segs.length} זומים לעכבר` : '');
     s.output({ kind: 'final', path: out, title: 'סרטון השיעור הערוך' });
   } catch (e) { s.fail('final', e); }
