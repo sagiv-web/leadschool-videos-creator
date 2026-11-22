@@ -90,14 +90,31 @@ async function loadSources() {
   $('winNote').hidden = !settings.sourceId.startsWith('window');
 }
 
+// frameState: null = בועה רגילה; אחרת תצוגה מקדימה של הפריים הסופי ("רק אני")
+let frameState = null;
 function applyBubble() {
   const cameraId = $('camera').value;
   api.updateBubble({
     cameraId: cameraId === 'none' ? 'none' : cameraId,
     size: settings.bubbleSize, shape: settings.bubbleShape,
     visible: cameraId !== 'none',
+    frame: frameState,
   });
 }
+// ב"רק אני" – הבועה הופכת לפריים הסופי: רוחבי לשיעור, אנכי (עם הכותרת) לרילס
+function updatePreview() {
+  const recordingCam = camSession;
+  const asking = $('ask').classList.contains('show') && settings.capture === 'camera';
+  if (!recordingCam && !asking) { if (frameState) { frameState = null; applyBubble(); } return; }
+  const mode = recordingCam ? currentMode : (askMode || 'course');
+  frameState = {
+    aspect: mode === 'reel' ? '9:16' : '16:9',
+    title: mode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()] : [],
+    hint: !recordingCam,
+  };
+  applyBubble();
+}
+let camSession = false, currentMode = 'course'; // camSession: הקלטת "רק אני" בתהליך (מהספירה ועד הסוף)
 
 async function startMicPreview() {
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
@@ -145,6 +162,7 @@ function chooseMode(m) {
   $('askReel').hidden = m !== 'reel';
   $('askGo').disabled = false;
   (m === 'course' ? $('lessonTitle') : $('reelT1')).focus();
+  updatePreview();
 }
 document.querySelectorAll('.choice').forEach((c) => c.onclick = () => chooseMode(c.dataset.mode));
 // מה מצלמים: מסך + אני, או רק אני (מצלמה על כל הפריים)
@@ -153,13 +171,17 @@ function applyCapture(v) {
   setSeg('capture', v);
   $('camNote').hidden = v !== 'camera';
   $('layoutRow').hidden = v === 'camera'; // ברילס של "רק אני" אין צורך לבחור פריסה
+  updatePreview();
 }
+$('reelT1').addEventListener('input', updatePreview);
+$('reelT2').addEventListener('input', updatePreview);
 $('capture').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { applyCapture(v); api.setSettings({ capture: v }); } };
-$('askCancel').onclick = () => $('ask').classList.remove('show');
-$('askGo').onclick = () => {
+$('askCancel').onclick = () => { $('ask').classList.remove('show'); updatePreview(); };
+$('askGo').onclick = async () => {
   const title = askMode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()].filter(Boolean).join('\n') : $('lessonTitle').value.trim();
   $('ask').classList.remove('show');
-  start({ mode: askMode, title, capture: settings.capture || 'screen' });
+  await start({ mode: askMode, title, capture: settings.capture || 'screen' });
+  if (state === 'idle') { camSession = false; updatePreview(); } // ההקלטה בוטלה/נכשלה – חוזרים לבועה
 };
 $('ask').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('askGo').disabled) $('askGo').click(); if (e.key === 'Escape') $('askCancel').click(); });
 $('layout').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { settings.reelLayout = v; setSeg('layout', v); api.setSettings({ reelLayout: v }); } };
@@ -221,6 +243,7 @@ async function countdown(n) {
 async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
   if (state !== 'idle') return;
   const camOnly = capture === 'camera';
+  camSession = camOnly; currentMode = mode;
   const camId = $('camera').value;
   if (camOnly && camId === 'none') { alert('בחר מצלמה ברשימה כדי לצלם רק את עצמך'); return; }
   if (!camOnly && !settings.sourceId) { alert('בחר מסך להקלטה'); return; }
@@ -243,6 +266,7 @@ async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
     return;
   }
 
+  updatePreview(); // ב"רק אני" – התצוגה המקדימה נשארת לאורך כל ההקלטה
   const ok = await countdown(settings.countdown || 3);
   if (!ok) { screenStream.getTracks().forEach((t) => t.stop()); state = 'idle'; return; }
 
@@ -328,6 +352,8 @@ async function finishRecorders() {
     r.owned.forEach((s) => s.getTracks().forEach((t) => t.stop()));
   }
   recorders = [];
+  camSession = false;
+  updatePreview(); // חוזרים לבועה הרגילה
   document.body.classList.remove('compact', 'paused');
   await api.compact(false);
 }

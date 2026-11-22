@@ -128,15 +128,25 @@ ipcMain.handle('sources:list', async () => {
 });
 
 // ---------- בועת מצלמה ----------
-ipcMain.handle('bubble:update', (_e, { cameraId, size, shape, visible }) => {
+// frame: null = בועה רגילה; { aspect: '16:9' | '9:16', title, hint } = תצוגה מקדימה של הפריים הסופי ("רק אני")
+ipcMain.handle('bubble:update', (_e, { cameraId, size, shape, visible, frame = null }) => {
   if (!bubble) createBubble();
   if (size) {
     const [x, y] = bubble.getPosition();
-    const [w, h] = bubble.getSize();
-    // שומר על הפינה התחתונה במקום
-    bubble.setBounds({ x, y: y + h - size, width: size, height: size });
+    const [, h] = bubble.getSize();
+    let W = size, H = size;
+    if (frame) {
+      const L = { 160: 440, 220: 580, 320: 780 }[size] || Math.round(size * 2.6);
+      if (frame.aspect === '9:16') { H = L; W = Math.round(L * 9 / 16); } else { W = L; H = Math.round(L * 9 / 16); }
+      W += 12; H += 12; // מרווח השוליים של המסגרת
+    }
+    // שומר על הפינה התחתונה במקום, ולא חורג מהמסך
+    const { workArea } = screen.getDisplayMatching(bubble.getBounds());
+    const nx = Math.min(Math.max(workArea.x, x), workArea.x + workArea.width - W);
+    const ny = Math.min(Math.max(workArea.y, y + h - H), workArea.y + workArea.height - H);
+    bubble.setBounds({ x: nx, y: ny, width: W, height: H });
   }
-  bubble.webContents.send('bubble:config', { cameraId, shape });
+  bubble.webContents.send('bubble:config', { cameraId, shape, frame });
   if (visible) bubble.showInactive(); else bubble.hide();
 });
 

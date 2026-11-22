@@ -2,8 +2,10 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src * blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src * blob:; font-src 'self'">
 <style>
+  @font-face { font-family: Heebo800; src: url('fonts/Heebo800.ttf'); }
+  @font-face { font-family: Heebo900; src: url('fonts/Heebo900.ttf'); }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   #wrap {
     position: absolute; inset: 6px; overflow: hidden;
@@ -12,11 +14,28 @@
     -webkit-app-region: drag; cursor: grab; background: #222;
   }
   #wrap.rounded { border-radius: 22px; }
+  /* תצוגה מקדימה של הפריים הסופי ("רק אני") */
+  #wrap.frame { border-radius: 10px; border: 2px solid rgba(255,255,255,.85); }
   video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .ov { position: absolute; left: 0; right: 0; display: none; text-align: center; direction: rtl; pointer-events: none; }
+  #wrap.frame.reel .ov { display: block; }
+  #title { top: 15.1%; font-family: Heebo800; color: #fff; line-height: 1.25; }
+  #title span { background: #000; padding: 0.06em 0.3em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  #hint { bottom: 37.5%; font-family: Heebo900; color: #fff; opacity: .6;
+          text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
+  #hint.off { display: none !important; }
+  #badge { position: absolute; top: 8px; left: 8px; font: 600 11px -apple-system, sans-serif; color: #fff;
+           background: rgba(0,0,0,.55); border-radius: 6px; padding: 2px 7px; display: none; direction: rtl; }
+  #wrap.frame #badge { display: block; }
 </style>
 </head>
 <body>
-<div id="wrap"><video id="v" autoplay muted playsinline></video></div>
+<div id="wrap">
+  <video id="v" autoplay muted playsinline></video>
+  <div id="title" class="ov"></div>
+  <div id="hint" class="ov">כאן יופיעו הכתוביות</div>
+  <div id="badge"></div>
+</div>
 <script>
   const v = document.getElementById('v');
   const wrap = document.getElementById('wrap');
@@ -30,16 +49,34 @@
     if (id === 'none') { v.srcObject = null; return; }
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
         audio: false,
       });
       v.srcObject = stream;
     } catch (e) { console.error(e); }
   }
 
-  window.api.onBubbleConfig(({ cameraId, shape }) => {
+  // גדלי הטקסט באותו יחס כמו ברילס עצמו (רוחב 1080)
+  function layout() {
+    const w = wrap.clientWidth;
+    document.getElementById('title').style.fontSize = (74 / 1080 * w) + 'px';
+    document.getElementById('hint').style.fontSize = (104 / 1080 * w) + 'px';
+  }
+  window.addEventListener('resize', layout);
+
+  const esc = (s) => String(s || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  window.api.onBubbleConfig(({ cameraId, shape, frame }) => {
     if (cameraId !== undefined) setCamera(cameraId);
-    if (shape) wrap.classList.toggle('rounded', shape === 'rounded');
+    wrap.classList.toggle('frame', !!frame);
+    wrap.classList.toggle('reel', !!frame && frame.aspect === '9:16');
+    wrap.classList.toggle('rounded', !frame && shape === 'rounded');
+    if (frame) {
+      const lines = (frame.title || []).filter(Boolean);
+      document.getElementById('title').innerHTML = lines.map((l) => `<span>${esc(l)}</span>`).join('<br>');
+      document.getElementById('hint').classList.toggle('off', frame.hint === false);
+      document.getElementById('badge').textContent = frame.aspect === '9:16' ? 'תצוגה מקדימה · רילס' : 'תצוגה מקדימה · שיעור';
+    }
+    requestAnimationFrame(layout);
   });
 </script>
 </body>
