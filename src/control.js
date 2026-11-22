@@ -59,6 +59,21 @@ async function loadDevices() {
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// מצלמה/מיקרופון שהתחברו או התנתקו (למשל אייפון כמצלמה) – הרשימה מתעדכנת לבד
+let devTimer = null;
+navigator.mediaDevices.addEventListener('devicechange', () => {
+  clearTimeout(devTimer);
+  devTimer = setTimeout(async () => {
+    if (state !== 'idle' || !settings) return; // לא משנים מכשירים באמצע הקלטה
+    const prevCam = $('camera').value, prevMic = $('mic').value;
+    await loadDevices();
+    // מצלמה שנבחרה בעבר (למשל האייפון) חזרה – loadDevices כבר בחר אותה; אם המצלמה הנוכחית נעלמה – נבחרה אחרת
+    if ($('camera').value !== prevCam) { api.setSettings({ cameraId: $('camera').value === 'none' ? settings.cameraId : $('camera').value }); }
+    applyBubble();
+    if ($('mic').value !== prevMic) startMicPreview();
+  }, 800);
+});
+
 async function loadSources() {
   let list = [];
   try { list = await api.listSources(); } catch (e) { console.error(e); }
