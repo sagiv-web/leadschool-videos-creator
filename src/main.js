@@ -20,6 +20,7 @@ const DEFAULTS = {
   bubbleSize: 220,
   bubbleShape: 'circle',
   saveCamera: true,
+  capture: 'screen',     // screen = מסך + אני, camera = רק אני
   countdown: 3,
   mode: 'course',        // course | reel
   reelLayout: 'split',   // cam | split
@@ -168,13 +169,13 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
 }
 
-ipcMain.handle('rec:start', async (_e, { title, camera, mode, layout, sourceId }) => {
+ipcMain.handle('rec:start', async (_e, { title, camera, mode, layout, sourceId, source }) => {
   const oneLine = (title || '').replace(/\s*\n\s*/g, ' ').trim();
   const name = `${stamp()}${mode === 'reel' ? ' - רילס' : ''}${oneLine ? ' - ' + sanitize(oneLine) : ''}`;
   const dir = path.join(settings.outputDir, name);
   fs.mkdirSync(dir, { recursive: true });
   session = {
-    dir, title: (title || '').trim(), mode: mode || 'course', layout: layout || 'split', streams: {
+    dir, title: (title || '').trim(), mode: mode || 'course', layout: layout || 'split', source: source || 'screen', streams: {
       screen: fs.createWriteStream(path.join(dir, 'raw-screen.webm')),
       ...(camera ? { camera: fs.createWriteStream(path.join(dir, 'raw-camera.webm')) } : {}),
     },
@@ -225,11 +226,11 @@ ipcMain.handle('rec:pause', (_e, paused) => {
 
 ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
   if (!session) return null;
-  const { dir, streams, title, mode, layout, cursor } = session;
+  const { dir, streams, title, mode, layout, cursor, source } = session;
   stopCursor(cursor, dir);
   await Promise.all(Object.values(streams).map(closeStream));
   session = null;
-  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, mode, layout }, null, 2));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, mode, layout, source }, null, 2));
   const send = (stage, p) => e.sender.send('rec:progress', { stage, p });
 
   const raw = path.join(dir, 'raw-screen.webm');
@@ -246,6 +247,11 @@ ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
     fs.rmSync(rawCam, { force: true });
   }
   fs.rmSync(raw, { force: true });
+  // "רק אני": ההקלטה עצמה היא המצלמה – קישור (בלי להכפיל מקום בדיסק) כדי שהרילס ישתמש בה בפריסת "רק אני"
+  if (source === 'camera') {
+    const cam = path.join(dir, 'camera.mp4');
+    try { fs.linkSync(out, cam); } catch (_) { try { fs.copyFileSync(out, cam); } catch (__) {} }
+  }
   // עריכה אוטומטית: ניקוי שקטים לפני פתיחת העורך, והשאר ברקע
   send('ניקוי שקטים אוטומטי', 0.5);
   try { await pipeline.prepare(dir, out, mode); } catch (err) { console.warn('prepare failed', err); }

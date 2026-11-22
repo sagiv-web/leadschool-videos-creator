@@ -131,6 +131,7 @@ function openAsk() {
   document.querySelectorAll('.choice').forEach((c) => c.classList.remove('on'));
   $('askCourse').hidden = true; $('askReel').hidden = true; $('askGo').disabled = true;
   $('lessonTitle').value = '';
+  applyCapture(settings.capture || 'screen');
   $('ask').classList.add('show');
   api.whisperStatus().then((w) => {
     $('whNote').textContent = !w.binary ? '⚠️ כלי התמלול עוד לא מותקן – הרילס ייבנה בלי כתוביות. הרץ שוב את "התקנה.command".'
@@ -146,11 +147,19 @@ function chooseMode(m) {
   (m === 'course' ? $('lessonTitle') : $('reelT1')).focus();
 }
 document.querySelectorAll('.choice').forEach((c) => c.onclick = () => chooseMode(c.dataset.mode));
+// מה מצלמים: מסך + אני, או רק אני (מצלמה על כל הפריים)
+function applyCapture(v) {
+  settings.capture = v;
+  setSeg('capture', v);
+  $('camNote').hidden = v !== 'camera';
+  $('layoutRow').hidden = v === 'camera'; // ברילס של "רק אני" אין צורך לבחור פריסה
+}
+$('capture').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { applyCapture(v); api.setSettings({ capture: v }); } };
 $('askCancel').onclick = () => $('ask').classList.remove('show');
 $('askGo').onclick = () => {
   const title = askMode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()].filter(Boolean).join('\n') : $('lessonTitle').value.trim();
   $('ask').classList.remove('show');
-  start({ mode: askMode, title });
+  start({ mode: askMode, title, capture: settings.capture || 'screen' });
 };
 $('ask').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('askGo').disabled) $('askGo').click(); if (e.key === 'Escape') $('askCancel').click(); });
 $('layout').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { settings.reelLayout = v; setSeg('layout', v); api.setSettings({ reelLayout: v }); } };
@@ -209,20 +218,27 @@ async function countdown(n) {
   });
 }
 
-async function start({ mode = 'course', title = '' } = {}) {
+async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
   if (state !== 'idle') return;
-  if (!settings.sourceId) { alert('בחר מסך להקלטה'); return; }
+  const camOnly = capture === 'camera';
+  const camId = $('camera').value;
+  if (camOnly && camId === 'none') { alert('בחר מצלמה ברשימה כדי לצלם רק את עצמך'); return; }
+  if (!camOnly && !settings.sourceId) { alert('בחר מסך להקלטה'); return; }
   if (!micStream) await startMicPreview();
 
-  // פותחים את המסך לפני הספירה, כדי שההקלטה תתחיל מיד בסיומה
+  // פותחים את מקור הווידאו לפני הספירה, כדי שההקלטה תתחיל מיד בסיומה
   let screenStream;
   try {
-    screenStream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: settings.sourceId, maxWidth: 3840, maxHeight: 2400, maxFrameRate: 30 } },
-    });
+    screenStream = camOnly
+      ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: camId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } })
+      : await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: settings.sourceId, maxWidth: 3840, maxHeight: 2400, maxFrameRate: 30 } },
+      });
   } catch (e) {
-    alert('לא הצלחתי לגשת למסך. ודא שאישרת "הקלטת מסך" בהגדרות המערכת והפעל מחדש את התוכנה.\n\n' + e.message);
+    alert(camOnly
+      ? 'לא הצלחתי לגשת למצלמה. ודא שהיא לא בשימוש בתוכנה אחרת ושאישרת גישה למצלמה בהגדרות המערכת.\n\n' + e.message
+      : 'לא הצלחתי לגשת למסך. ודא שאישרת "הקלטת מסך" בהגדרות המערכת והפעל מחדש את התוכנה.\n\n' + e.message);
     checkPerms();
     return;
   }
@@ -230,15 +246,19 @@ async function start({ mode = 'course', title = '' } = {}) {
   const ok = await countdown(settings.countdown || 3);
   if (!ok) { screenStream.getTracks().forEach((t) => t.stop()); state = 'idle'; return; }
 
-  const camId = $('camera').value;
-  const withCam = (mode === 'reel' || $('saveCamera').checked) && camId !== 'none';
-  await api.recStart({ title, camera: withCam, mode, layout: settings.reelLayout, sourceId: settings.sourceId });
+  // ב"רק אני" ההקלטה הראשית היא המצלמה עצמה – אין צורך בקובץ מצלמה נוסף
+  const withCam = !camOnly && (mode === 'reel' || $('saveCamera').checked) && camId !== 'none';
+  await api.recStart({
+    title, camera: withCam, mode, source: capture,
+    layout: camOnly ? 'cam' : settings.reelLayout,
+    sourceId: camOnly ? null : settings.sourceId,
+  });
 
   const tracks = [...screenStream.getVideoTracks()];
   if (micStream) tracks.push(...micStream.getAudioTracks().map((t) => t.clone()));
   const main = new MediaStream(tracks);
   const mime = pickMime(['video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm']);
-  recorders = [makeRecorder(main, 'screen', mime, 14_000_000, [screenStream])];
+  recorders = [makeRecorder(main, 'screen', mime, camOnly ? 10_000_000 : 14_000_000, [screenStream])];
 
   if (withCam) {
     try {

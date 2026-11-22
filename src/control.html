@@ -131,6 +131,13 @@
       <button class="choice" data-mode="course"><span>📚</span>שיעור לקורס</button>
       <button class="choice" data-mode="reel"><span>📱</span>רילס</button>
     </div>
+    <div class="field">
+      <label class="small">מה מצלמים?</label>
+      <div class="seg" id="capture">
+        <button data-v="screen">🖥+🙂 מסך + אני</button><button data-v="camera">🙂 רק אני (מסך מלא)</button>
+      </div>
+      <div id="camNote" class="small muted" hidden>מצולם רק מהמצלמה, על כל הפריים – מעולה להצגה עצמית. 💡 לאיכות הכי טובה אפשר לחבר את האייפון כמצלמה (Continuity Camera) ולבחור אותו ברשימת המצלמות.</div>
+    </div>
     <div id="askCourse" class="field" hidden>
       <label class="small">שם השיעור</label>
       <input id="lessonTitle" type="text" placeholder="לדוגמה: שיעור 3 – הגדרת קמפיין">
@@ -140,9 +147,11 @@
       <label class="small">כותרת קבועה למעלה (שתי שורות קצרות)</label>
       <input id="reelT1" type="text" placeholder="שורה 1, למשל: הטעות שעולה">
       <input id="reelT2" type="text" placeholder="שורה 2, למשל: לכם אלפי שקלים">
-      <label class="small" style="margin-top:4px">פריסה</label>
-      <div class="seg" id="layout">
-        <button data-v="cam">🙂 רק אני</button><button data-v="split">🙂+🖥 אני + מסך</button>
+      <div id="layoutRow" class="field">
+        <label class="small" style="margin-top:4px">פריסה</label>
+        <div class="seg" id="layout">
+          <button data-v="cam">🙂 רק אני</button><button data-v="split">🙂+🖥 אני + מסך</button>
+        </div>
       </div>
       <div id="whNote" class="small muted"></div>
       <div class="small muted">אחרי ההקלטה, אוטומטית ובחינם: חיתוך שקטים, כתוביות בעברית, כותרת וסאונד פודקאסט. אחר כך אפשר לתקן כתוביות.</div>

@@ -1,7 +1,7 @@
 {
   "name": "leadschool-videos-creator",
   "productName": "Leadschool Videos Creator",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
   "main": "src/main.js",
   "scripts": {

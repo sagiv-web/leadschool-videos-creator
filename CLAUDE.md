@@ -12,7 +12,7 @@ Personal macOS (Apple Silicon M1) Electron app for Sagiv (שגיב): records scr
 
 ## Architecture (src/)
 - `main.js` – windows (control, camera bubble, editors), IPC, recording session (chunks streamed to disk), cursor sampling for auto-zoom, single-instance lock.
-- `control.html/js` – recorder UI. Pressing record asks **שיעור לקורס / רילס** (reel: 2-line title + layout cam/split).
+- `control.html/js` – recorder UI. Pressing record asks **שיעור לקורס / רילס** and **מה מצלמים: מסך + אני / רק אני** (reel: 2-line title + layout cam/split). "רק אני" (`source: 'camera'`) records the webcam itself as the main video (no screen, no cursor zoom); `camera.mp4` is hard-linked to `recording.mp4` so reels use the cam layout.
 - `editor.html/js` – timeline editor (waveform, cut/delete, silence removal, undo), auto-edit status panel, reel creation from selection, caption/title editor modal. Opening an existing video asks course/reel and runs the same pipeline; outputs go to `<name> - עריכה/` next to the source.
 - `pipeline.js` – automatic editing after recording: silence detection (on RNNoise-denoised audio) → course: export final with audio enhancement + cursor zoom; reel: local transcription → captions → render.
 - `reels.js` – 1080x1920 reel render: layouts cam/split/screen, varied punch zooms (cycle 1.0/1.12/1.04/1.16 + slow push-in), thin progress bar at the top edge, ASS captions with the spoken word highlighted in yellow, 10 ms audio fades at every cut, filler-word removal (אממ/אהה).
