@@ -52,8 +52,8 @@ async function loadDevices() {
   $('mic').innerHTML = mics.map((d, i) => `<option value="${d.deviceId}">${esc(d.label || 'מיקרופון ' + (i + 1))}</option>`).join('');
 
   const pick = (sel, val) => { if ([...sel.options].some((o) => o.value === val)) sel.value = val; };
-  if (settings.cameraId) pick($('camera'), settings.cameraId);
-  else if (cams[0]) $('camera').value = cams[0].deviceId;
+  if (cams[0]) $('camera').value = cams[0].deviceId;
+  if (settings.cameraId) pick($('camera'), settings.cameraId); // המצלמה המועדפת (למשל האייפון) – אם היא מחוברת
   if (settings.micId) pick($('mic'), settings.micId);
 }
 
@@ -67,8 +67,7 @@ navigator.mediaDevices.addEventListener('devicechange', () => {
     if (state !== 'idle' || !settings) return; // לא משנים מכשירים באמצע הקלטה
     const prevCam = $('camera').value, prevMic = $('mic').value;
     await loadDevices();
-    // מצלמה שנבחרה בעבר (למשל האייפון) חזרה – loadDevices כבר בחר אותה; אם המצלמה הנוכחית נעלמה – נבחרה אחרת
-    if ($('camera').value !== prevCam) { api.setSettings({ cameraId: $('camera').value === 'none' ? settings.cameraId : $('camera').value }); }
+    // לא שומרים את ההחלפה האוטומטית בהגדרות: כך כשהאייפון חוזר – הוא נבחר שוב לבד
     applyBubble();
     if ($('mic').value !== prevMic) startMicPreview();
   }, 800);
