@@ -19,6 +19,9 @@ async function init() {
   setSeg('size', String(settings.bubbleSize));
   setSeg('shape', settings.bubbleShape);
   setSeg('layout', settings.reelLayout);
+  setSeg('captureMain', settings.capture || 'screen');
+  $('screenPick').hidden = settings.capture === 'camera';
+  $('camOnlyNote').hidden = settings.capture !== 'camera';
   $('gridOn').checked = !!settings.grid;
   $('mirrorOn').checked = settings.mirror !== false;
   $('countdownSel').value = String(settings.countdown || 3);
@@ -29,6 +32,7 @@ async function init() {
   await loadSources();
   await probeCamera();
   applyBubble();
+  updatePreview(); // "רק מצלמה" – מציגים מיד את הפריים הסופי
   startMicPreview();
 }
 
@@ -64,7 +68,7 @@ async function loadDevices() {
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- איכות ושליטה במצלמה (לפי יכולות המצלמה בפועל) ----------
-const RES_LADDER = [[3840, 2160, '4K'], [2560, 1440, '1440p'], [1920, 1080, '1080p'], [1280, 720, '720p']];
+const RES_LADDER = [[3840, 2160, '4K'], [2560, 1440, '1440p'], [1920, 1440, '1440p 4:3 (כל החיישן)'], [1920, 1080, '1080p'], [1280, 720, '720p']];
 let camCaps = null;                       // getCapabilities() של המצלמה הנבחרת
 let camCtl = { focus: false, exposure: false, wb: false, ev: 0 };
 
@@ -92,9 +96,9 @@ async function probeCamera() {
 function buildQualityUI() {
   const c = camCaps;
   // רק רזולוציות שהמצלמה באמת מגיעה אליהן (לפי הצד הארוך והקצר)
-  const fits = RES_LADDER.filter(([w, h]) => Math.max(w, h) <= Math.max(c._maxW, c._maxH) + 1 && Math.min(w, h) <= Math.min(c._maxW, c._maxH) + 1);
+  const fits = RES_LADDER.filter(([w, h]) => w <= c._maxW + 1 && h <= c._maxH + 1);
   const list = fits.length ? fits : [RES_LADDER[RES_LADDER.length - 1]];
-  $('camRes').innerHTML = list.map(([w, h, l]) => `<option value="${w}x${h}">${l} (${w}×${h})</option>`).join('');
+  $('camRes').innerHTML = list.map(([w, h, l]) => `<option value="${w}x${h}">${l.includes('(') ? l.replace('(', `(${w}×${h}, `) : `${l} (${w}×${h})`}</option>`).join('');
   const want = settings.camRes || '1920x1080';
   $('camRes').value = list.some(([w, h]) => `${w}x${h}` === want) ? want : (list.find(([w]) => w === 1920) ? '1920x1080' : `${list[0][0]}x${list[0][1]}`);
   const fpsList = c._maxFps >= 59 ? [30, 60] : [30];
@@ -134,6 +138,15 @@ async function applyCamControls(track) {
   const adv = camConstraints();
   if (!adv || !track) return;
   try { await track.applyConstraints({ advanced: [adv] }); } catch (e) { console.warn('camera controls', e); }
+}
+// גודל ההקלטה: ברילס – כל החיישן (בדרך כלל 4:3), כדי שהחיתוך האנכי יהיה רחב ככל האפשר; בשיעור – מה שנבחר
+function camSize(mode) {
+  const [w, h] = ($('camRes').value || '1920x1080').split('x').map(Number);
+  if (mode === 'reel' && camCaps && camCaps._maxH > h) {
+    const H = Math.min(camCaps._maxH, 2160), W = Math.min(camCaps._maxW, Math.round(H * camCaps._maxW / camCaps._maxH));
+    return { width: { ideal: W }, height: { ideal: H } };
+  }
+  return { width: { ideal: w }, height: { ideal: h } };
 }
 const qualityLabel = () => `${($('camRes').selectedOptions[0]?.textContent || '').split(' ')[0]} · ${$('camFps').value}fps`;
 
@@ -205,7 +218,7 @@ function applyBubble() {
 // ב"רק אני" – הבועה הופכת לפריים הסופי: רוחבי לשיעור, אנכי (עם הכותרת) לרילס
 function updatePreview() {
   const recordingCam = camSession;
-  const asking = $('ask').classList.contains('show') && settings.capture === 'camera';
+  const asking = settings.capture === 'camera';
   if (!recordingCam && !asking) { if (frameState) { frameState = null; applyBubble(); } return; }
   const mode = recordingCam ? currentMode : (askMode || 'course');
   frameState = {
@@ -272,10 +285,20 @@ document.querySelectorAll('.choice').forEach((c) => c.onclick = () => chooseMode
 function applyCapture(v) {
   settings.capture = v;
   setSeg('capture', v);
+  setSeg('captureMain', v);
+  $('screenPick').hidden = v === 'camera';
+  $('camOnlyNote').hidden = v !== 'camera';
   $('camNote').hidden = v !== 'camera';
   $('layoutRow').hidden = v === 'camera'; // ברילס של "רק אני" אין צורך לבחור פריסה
   updatePreview();
 }
+// הבחירה במסך הראשי – אותה הגדרה כמו בחלון השאלה
+$('captureMain').onclick = (e) => {
+  const v = e.target.closest('button')?.dataset.v;
+  if (!v) return;
+  if (v === 'camera' && $('camera').value === 'none') { const first = [...$('camera').options].find((o) => o.value !== 'none'); if (first) { $('camera').value = first.value; $('camera').onchange(); } }
+  applyCapture(v); api.setSettings({ capture: v });
+};
 $('reelT1').addEventListener('input', updatePreview);
 $('reelT2').addEventListener('input', updatePreview);
 $('capture').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { applyCapture(v); api.setSettings({ capture: v }); } };
@@ -356,7 +379,7 @@ async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
   let screenStream;
   try {
     screenStream = camOnly
-      ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: camId }, width: { ideal: +$('camRes').value.split('x')[0] || 1920 }, height: { ideal: +$('camRes').value.split('x')[1] || 1080 }, frameRate: { ideal: +$('camFps').value || 30, max: +$('camFps').value || 30 } } })
+      ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: camId }, ...camSize(mode), frameRate: { ideal: +$('camFps').value || 30, max: +$('camFps').value || 30 } } })
       : await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: settings.sourceId, maxWidth: 3840, maxHeight: 2400, maxFrameRate: 30 } },

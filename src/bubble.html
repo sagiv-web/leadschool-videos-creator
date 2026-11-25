@@ -59,7 +59,7 @@
     if (id === 'none') { v.srcObject = null; return; }
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
         audio: false,
       });
       v.srcObject = stream;

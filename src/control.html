@@ -68,12 +68,19 @@
 
 
     <div class="card">
-      <div class="row" style="justify-content:space-between; margin-bottom:8px">
-        <h2 style="margin:0">מה להקליט</h2>
-        <button id="refresh" class="ghost small" style="padding:3px 8px">רענן ↻</button>
+      <h2>מה מצלמים?</h2>
+      <div class="seg big" id="captureMain" style="margin-bottom:10px">
+        <button data-v="screen">🖥+🙂 מסך + מצלמה</button><button data-v="camera">🙂 רק מצלמה + מיקרופון</button>
       </div>
-      <div id="sources" class="sources"></div>
-      <div id="winNote" class="muted small" style="margin-top:8px" hidden>💡 בהקלטת חלון בודד בועת המצלמה לא תיכלל. לקורס מומלץ להקליט מסך מלא.</div>
+      <div id="screenPick">
+        <div class="row" style="justify-content:space-between; margin-bottom:8px">
+          <h2 style="margin:0">איזה מסך</h2>
+          <button id="refresh" class="ghost small" style="padding:3px 8px">רענן ↻</button>
+        </div>
+        <div id="sources" class="sources"></div>
+        <div id="winNote" class="muted small" style="margin-top:8px" hidden>💡 בהקלטת חלון בודד בועת המצלמה לא תיכלל. לקורס מומלץ להקליט מסך מלא.</div>
+      </div>
+      <div id="camOnlyNote" class="small muted" hidden>🎥 המסך <b>לא</b> מוקלט – רק המצלמה (על כל הפריים) והמיקרופון. מתאים להצגה עצמית ולסרטוני Talking Head. התצוגה המקדימה מראה בדיוק את הפריים הסופי.</div>
     </div>
 
     <div class="card field">
