@@ -129,7 +129,7 @@ ipcMain.handle('sources:list', async () => {
 
 // ---------- בועת מצלמה ----------
 // frame: null = בועה רגילה; { aspect: '16:9' | '9:16', title, hint } = תצוגה מקדימה של הפריים הסופי ("רק אני")
-ipcMain.handle('bubble:update', (_e, { cameraId, size, shape, visible, frame = null }) => {
+ipcMain.handle('bubble:update', (_e, { cameraId, size, shape, visible, frame = null, grid = false, mirror = true, controls = null }) => {
   if (!bubble) createBubble();
   if (size) {
     const [x, y] = bubble.getPosition();
@@ -146,7 +146,7 @@ ipcMain.handle('bubble:update', (_e, { cameraId, size, shape, visible, frame = n
     const ny = Math.min(Math.max(workArea.y, y + h - H), workArea.y + workArea.height - H);
     bubble.setBounds({ x: nx, y: ny, width: W, height: H });
   }
-  bubble.webContents.send('bubble:config', { cameraId, shape, frame });
+  bubble.webContents.send('bubble:config', { cameraId, shape, frame, grid, mirror, controls });
   if (visible) bubble.showInactive(); else bubble.hide();
 });
 
@@ -235,7 +235,7 @@ ipcMain.handle('rec:pause', (_e, paused) => {
   if (!paused && c.pausedAt) { c.pausedTotal += Date.now() - c.pausedAt; c.pausedAt = null; }
 });
 
-ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
+ipcMain.handle('rec:stop', async (e, { seconds, recInfo } = {}) => {
   if (!session) return null;
   const { dir, streams, title, mode, layout, cursor, source } = session;
   stopCursor(cursor, dir);
@@ -246,10 +246,23 @@ ipcMain.handle('rec:stop', async (e, { seconds } = {}) => {
 
   const raw = path.join(dir, 'raw-screen.webm');
   const out = path.join(dir, 'recording.mp4');
-  send('המרה לקובץ MP4', 0);
   // ל-webm שיוצא מ-MediaRecorder אין משך; נעריך לפי זמן ההקלטה מה-renderer
   const total = (await ff.duration(raw)) || seconds || 0;
-  await ff.convert(raw, out, { total: total || undefined, onProgress: (p) => send('המרה לקובץ MP4', p) });
+  if (source === 'camera') {
+    // "רק אני": שומרים באיכות המקור – בלי דחיסה נוספת (רק אריזה מחדש ל-MP4)
+    send('שמירה באיכות המקור', 0);
+    await ff.keepOriginal(raw, out, { total: total || undefined, onProgress: (p) => send('שמירה באיכות המקור', p) });
+  } else {
+    send('המרה לקובץ MP4', 0);
+    await ff.convert(raw, out, { total: total || undefined, onProgress: (p) => send('המרה לקובץ MP4', p) });
+  }
+  // הגדרות ההקלטה בפועל (רזולוציה, קצב פריימים, קידוד, גודל) – מוצגות בעורך
+  try {
+    const p = await ff.probe(out);
+    const metaFile = path.join(dir, 'meta.json');
+    const m = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+    fs.writeFileSync(metaFile, JSON.stringify({ ...m, rec: { w: p.w, h: p.h, fps: p.fps, codec: p.codec, kbps: p.kbps, ...(recInfo || {}) } }, null, 2));
+  } catch (_) {}
 
   const rawCam = path.join(dir, 'raw-camera.webm');
   if (fs.existsSync(rawCam)) {
@@ -342,13 +355,21 @@ ipcMain.handle('editor:silences', (e, opts) => {
   return ff.silences(video, { ...opts, pre: require('./audio').detectPre() });
 });
 
-ipcMain.handle('editor:export', async (e, { segments, enhance, filename, zoom }) => {
+ipcMain.handle('editor:export', async (e, { segments, enhance, filename, zoom, quality = 'high', codec = 'h264', res = 'auto' }) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const { dir, video } = win.__target;
   const out = path.join(dir, `${sanitize(filename) || 'final'}.mp4`);
   const z = zoom ? await pipeline.zoomInfo(dir, video) : { filter: null };
-  await ff.exportCut(video, segments, out, { enhance, zoom: z.filter, onProgress: (p) => e.sender.send('editor:progress', p) });
-  return out;
+  const src = await ff.probe(video);
+  const maxWidth = res === '1080' ? 1920 : res === 'source' ? 3840 : pipeline.defaultMaxWidth(dir, src);
+  await ff.exportCut(video, segments, out, { enhance, zoom: z.filter, fps: ff.editFps(src), quality, codec, maxWidth, onProgress: (p) => e.sender.send('editor:progress', p) });
+  const o = await ff.probe(out);
+  return { path: out, info: o };
+});
+// מידע על המקור (לתצוגה בעורך)
+ipcMain.handle('editor:info', async (e) => {
+  const { video } = BrowserWindow.fromWebContents(e.sender).__target;
+  return ff.probe(video);
 });
 
 // ---------- עיבוד אוטומטי ----------

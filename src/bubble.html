@@ -16,7 +16,16 @@
   #wrap.rounded { border-radius: 22px; }
   /* תצוגה מקדימה של הפריים הסופי ("רק אני") */
   #wrap.frame { border-radius: 10px; border: 2px solid rgba(255,255,255,.85); }
-  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  video.mirror { transform: scaleX(-1); }
+  /* רשת 3×3 (רק בתצוגה – לא נכנסת לסרטון) */
+  #grid { position: absolute; inset: 0; display: none; pointer-events: none;
+    background:
+      linear-gradient(to right, transparent calc(33.33% - .5px), rgba(255,255,255,.45) calc(33.33% - .5px), rgba(255,255,255,.45) calc(33.33% + .5px), transparent calc(33.33% + .5px),
+                      transparent calc(66.66% - .5px), rgba(255,255,255,.45) calc(66.66% - .5px), rgba(255,255,255,.45) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+      linear-gradient(to bottom, transparent calc(33.33% - .5px), rgba(255,255,255,.45) calc(33.33% - .5px), rgba(255,255,255,.45) calc(33.33% + .5px), transparent calc(33.33% + .5px),
+                      transparent calc(66.66% - .5px), rgba(255,255,255,.45) calc(66.66% - .5px), rgba(255,255,255,.45) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+  #grid.on { display: block; }
   .ov { position: absolute; left: 0; right: 0; display: none; text-align: center; direction: rtl; pointer-events: none; }
   #wrap.frame.reel .ov { display: block; }
   #title { top: 15.1%; font-family: Heebo800; color: #fff; line-height: 1.25; }
@@ -31,7 +40,8 @@
 </head>
 <body>
 <div id="wrap">
-  <video id="v" autoplay muted playsinline></video>
+  <video id="v" class="mirror" autoplay muted playsinline></video>
+  <div id="grid"></div>
   <div id="title" class="ov"></div>
   <div id="hint" class="ov">כאן יופיעו הכתוביות</div>
   <div id="badge"></div>
@@ -65,8 +75,19 @@
   window.addEventListener('resize', layout);
 
   const esc = (s) => String(s || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  window.api.onBubbleConfig(({ cameraId, shape, frame }) => {
-    if (cameraId !== undefined) setCamera(cameraId);
+  // נעילת פוקוס/חשיפה/איזון לבן – מוחלת על המצלמה
+  let pendingControls = null;
+  async function applyControls(adv) {
+    pendingControls = adv;
+    const t = stream && stream.getVideoTracks()[0];
+    if (!t || !adv) return;
+    try { await t.applyConstraints({ advanced: [adv] }); } catch (e) { console.warn(e); }
+  }
+  window.api.onBubbleConfig(async ({ cameraId, shape, frame, grid, mirror, controls }) => {
+    if (cameraId !== undefined) { await setCamera(cameraId); if (pendingControls && !controls) applyControls(pendingControls); }
+    v.classList.toggle('mirror', mirror !== false);
+    document.getElementById('grid').classList.toggle('on', !!grid);
+    if (controls !== undefined) applyControls(controls);
     wrap.classList.toggle('frame', !!frame);
     wrap.classList.toggle('reel', !!frame && frame.aspect === '9:16');
     wrap.classList.toggle('rounded', !frame && shape === 'rounded');
@@ -74,7 +95,7 @@
       const lines = (frame.title || []).filter(Boolean);
       document.getElementById('title').innerHTML = lines.map((l) => `<span>${esc(l)}</span>`).join('<br>');
       document.getElementById('hint').classList.toggle('off', frame.hint === false);
-      document.getElementById('badge').textContent = frame.aspect === '9:16' ? 'תצוגה מקדימה · רילס' : 'תצוגה מקדימה · שיעור';
+      document.getElementById('badge').textContent = (frame.aspect === '9:16' ? 'רילס · ' : 'שיעור · ') + (frame.badge || 'תצוגה מקדימה');
     }
     requestAnimationFrame(layout);
   });

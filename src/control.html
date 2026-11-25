@@ -88,6 +88,28 @@
         </div>
       </div>
       <div class="muted small">אפשר לגרור את הבועה לכל מקום על המסך.</div>
+      <details id="camAdv">
+        <summary class="small"><b>⚙️ איכות ושליטה במצלמה</b> <span id="capsLine" class="muted"></span></summary>
+        <div class="field" style="margin-top:8px">
+          <div class="row">
+            <select id="camRes" title="רזולוציה"></select>
+            <select id="camFps" title="קצב פריימים"></select>
+          </div>
+          <div id="camCtl" class="field"></div>
+          <div class="row" style="flex-wrap:wrap; gap:6px 14px">
+            <label class="chk small"><input type="checkbox" id="gridOn"> רשת 3×3</label>
+            <label class="chk small"><input type="checkbox" id="mirrorOn" checked> תצוגה כמו מראה (הסרטון לא מתהפך)</label>
+          </div>
+          <div class="row small"><span class="muted">טיימר לפני הצילום</span>
+            <select id="countdownSel" style="width:auto"><option value="3">3 שנ'</option><option value="5">5 שנ'</option><option value="10">10 שנ'</option></select>
+          </div>
+          <div class="small muted" style="line-height:1.6">
+            האפשרויות מוצגות לפי מה שהמצלמה תומכת בו בפועל.<br>
+            📱 <b>אייפון (Continuity Camera):</b> עד בערך 1080p–1440p, מצלמה אחורית בלבד. כבה את Center Stage, Portrait ו-Studio Light ב<b>מרכז הבקרה ← אפקטי וידאו</b> (תמונה טבעית, בלי מעבר עדשות), ובחר שם עדשה <b>ראשית (1x)</b>.<br>
+            🎬 <b>רוצה 4K?</b> צלם במצלמה של האייפון, שלח ב-AirDrop, ופתח עם "ערוך הקלטה קיימת" – התוכנה שומרת את ה-4K.
+          </div>
+        </div>
+      </details>
     </div>
 
     <div class="card field">
@@ -118,6 +140,7 @@
 <div id="compact">
   <div class="dot"></div>
   <div id="timer">00:00</div>
+  <div id="recInfo" class="small muted" style="white-space:nowrap"></div>
   <div style="flex:1"></div>
   <button id="pauseBtn" title="השהה (⌘⇧P)">⏸</button>
   <button id="cancelBtn" title="מחק הקלטה">🗑</button>

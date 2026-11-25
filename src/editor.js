@@ -11,7 +11,10 @@ let segs = [];        // [{s, e, keep}]
 let undoStack = [], redoStack = [];
 let sel = null;       // {a, b} טווח מסומן
 let zoom = 1;
-let lastOut = null;
+let lastOut = null, lastInfo = null;
+// תיאור קובץ: "1920×1080 · 30fps · H.264 · 412MB"
+const fmtSize = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + 'GB' : Math.round(b / 1e6) + 'MB');
+const describe = (p) => p && p.w ? `${p.w}×${p.h} · ${p.fps}fps · ${(p.codec || '').toUpperCase().replace('H264', 'H.264')} · ${fmtSize(p.size)}` : '';
 let saveTimer = null;
 let zooms = [];       // זומים לעכבר שזוהו [{a,b,cx,cy}]
 
@@ -151,8 +154,10 @@ $('exportBtn').onclick = async () => {
   $('expNote').textContent = 'מייצא…';
   const t0 = Date.now();
   try {
-    lastOut = await api.editorExport({ segments: ranges, enhance: $('enhance').checked, filename: $('outName').value, zoom: zooms.length && $('zoomOn').checked });
-    $('expNote').textContent = `✓ נשמר (${Math.round((Date.now() - t0) / 1000)} שנ׳)`;
+    const res = await api.editorExport({ segments: ranges, enhance: $('enhance').checked, filename: $('outName').value, zoom: zooms.length && $('zoomOn').checked, quality: $('exQuality').value, res: $('exRes').value, codec: $('exCodec').value });
+    lastOut = res.path;
+    lastInfo = res.info;
+    $('expNote').textContent = `✓ נשמר (${Math.round((Date.now() - t0) / 1000)} שנ׳) · ${describe(lastInfo)}`;
     $('done').style.display = 'flex';
   } catch (e) {
     $('expNote').textContent = 'שגיאה: ' + e.message.slice(-300);
@@ -323,7 +328,7 @@ function updateStats() {
   $('undo').disabled = !undoStack.length;
   $('redo').disabled = !redoStack.length;
 }
-function uiSettings() { return { noise: +$('noise').value, minDur: +$('minDur').value, pad: +$('pad').value, enhance: $('enhance').checked, outName: $('outName').value }; }
+function uiSettings() { return { noise: +$('noise').value, minDur: +$('minDur').value, pad: +$('pad').value, enhance: $('enhance').checked, outName: $('outName').value, quality: $('exQuality').value, res: $('exRes').value, codec: $('exCodec').value }; }
 for (const [id, unit] of [['noise', 'dB'], ['minDur', 's'], ['pad', 's']]) {
   const upd = () => ($(id + 'V').textContent = $(id).value + unit);
   $(id).addEventListener('input', upd); upd();
@@ -474,9 +479,14 @@ $('inGo').onclick = async () => {
     const st = data.project.settings || {};
     for (const k of ['noise', 'minDur', 'pad']) if (st[k] != null) { $(k).value = st[k]; $(k).dispatchEvent(new Event('input')); }
     if (st.enhance != null) $('enhance').checked = st.enhance;
+    for (const k of ['quality', 'res', 'codec']) if (st[k]) $('ex' + k[0].toUpperCase() + k.slice(1)).value = st[k];
     if (st.outName) $('outName').value = st.outName;
   }
   lastInstr = data.lastInstr || {};
+  api.editorInfo().then((p) => {
+    $('srcInfo').textContent = describe(p);
+    if (p.hdr) $('expNote').textContent = '⚠️ הסרטון צולם ב-HDR – הצבעים עלולים לצאת דהויים. מומלץ לכבות HDR באייפון: הגדרות ← מצלמה ← הקלטת וידאו ← וידאו HDR.';
+  });
   if (data.ask) openAskEd(data.name);
   else if (data.pending) openInstr(data.pending);
   api.editorZooms().then((z) => {

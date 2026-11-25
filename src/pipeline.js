@@ -132,6 +132,15 @@ function newStatus(video, steps, notify) {
 }
 
 // ---------- שלב 1: ניקוי שקטים (לפני פתיחת העורך) ----------
+// רזולוציית ייצוא ברירת מחדל: הקלטת מסך → 1080p; מצלמה ("רק אני") או סרטון מהאייפון → כמו המקור, עד 4K
+function defaultMaxWidth(dir, src) {
+  let meta = {};
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (_) {}
+  if (meta.source === 'screen' || (!meta.source && fs.existsSync(path.join(dir, 'cursor.json')))) return 1920;
+  // סרטון אנכי (טלפון) – מגבילים לפי הצד הארוך
+  return src && src.h > src.w ? 2160 : 3840;
+}
+
 // קצבי חיתוך לפי ההוראות: auto = לפי סוג הסרטון
 const LOOSE_SILENCE = { noiseDb: -38, minDur: 1.3, pad: 0.3 };
 async function prepare(dir, video, mode = 'course', opts = instructions.DEFAULTS) {
@@ -229,7 +238,9 @@ async function run({ dir, video, mode, layout, title, speaker, notify, opts = in
     const out = path.join(dir, `${sanitize(title) || 'שיעור'} - final.mp4`);
     const z = opts.cursorZoom === false ? { segs: [], filter: null } : await zoomInfo(dir, video, opts.zoomStrength);
     s.progress('final', 0, opts.enhance === false ? 'מייצא…' : 'מנתח סאונד…');
-    await ff.exportCut(video, kept, out, { enhance: opts.enhance !== false, zoom: z.filter, onProgress: (p) => s.progress('final', p, `מייצא… ${Math.round(p * 100)}%`) });
+    const src = await ff.probe(video);
+    const maxWidth = opts.res === '1080' ? 1920 : opts.res === 'source' ? 3840 : defaultMaxWidth(dir, src);
+    await ff.exportCut(video, kept, out, { enhance: opts.enhance !== false, zoom: z.filter, fps: ff.editFps(src), quality: opts.quality || 'high', codec: opts.codec || 'h264', maxWidth, onProgress: (p) => s.progress('final', p, `מייצא… ${Math.round(p * 100)}%`) });
     s.done('final', z.segs.length ? `כולל ${z.segs.length} זומים לעכבר` : '');
     s.output({ kind: 'final', path: out, title: 'סרטון השיעור הערוך' });
   } catch (e) { s.fail('final', e); }
@@ -269,4 +280,4 @@ function listReels(dir) {
 const readReel = (jsonPath) => JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
 const getStatus = (video) => statuses.get(video) || null;
 
-module.exports = { zoomInfo, projectFile, prepare, run, reelFromEditor, rerenderReel, listReels, readReel, getStatus, splitTitle };
+module.exports = { defaultMaxWidth, zoomInfo, projectFile, prepare, run, reelFromEditor, rerenderReel, listReels, readReel, getStatus, splitTitle };

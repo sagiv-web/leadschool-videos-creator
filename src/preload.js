@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('api', {
   editorSave: invoke('editor:save'),
   editorSilences: invoke('editor:silences'),
   editorExport: invoke('editor:export'),
+  editorInfo: invoke('editor:info'),
   editorZooms: invoke('editor:zooms'),
   onEditorProgress: on('editor:progress'),
 

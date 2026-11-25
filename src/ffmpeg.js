@@ -58,16 +58,64 @@ async function hasAudio(file) {
 }
 
 // מקודד וידאו: על מק משתמשים בהאצת חומרה, ואם לא זמינה – libx264
-function videoEncoders() {
-  const sw = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'];
+// איכות ייצוא: max = כמעט ללא איבוד, high = מומלץ, small = קובץ קטן להעלאה
+// קצב הנתונים מחושב לפי גודל התמונה וקצב הפריימים (bits per pixel)
+const QUALITY = {
+  max: { bpp: 0.34, crf: 16, preset: 'medium' },
+  high: { bpp: 0.17, crf: 20, preset: 'veryfast' },
+  small: { bpp: 0.065, crf: 26, preset: 'veryfast' },
+};
+function videoEncoders({ quality = 'high', codec = 'h264', w = 1920, h = 1080, fps = 30 } = {}) {
+  const q = QUALITY[quality] || QUALITY.high;
+  const hevc = codec === 'hevc';
+  const mbps = Math.max(4, Math.round((w * h * fps * q.bpp * (hevc ? 0.65 : 1)) / 1e6));
+  const sw = hevc
+    ? ['-c:v', 'libx265', '-preset', 'fast', '-crf', String(q.crf + 2), '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1']
+    : ['-c:v', 'libx264', '-preset', q.preset, '-crf', String(q.crf), '-pix_fmt', 'yuv420p'];
   if (process.platform === 'darwin') {
-    return [['-c:v', 'h264_videotoolbox', '-b:v', '10M', '-pix_fmt', 'yuv420p'], sw];
+    const hw = hevc
+      ? ['-c:v', 'hevc_videotoolbox', '-b:v', `${mbps}M`, '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1']
+      : ['-c:v', 'h264_videotoolbox', '-b:v', `${mbps}M`, '-maxrate', `${Math.round(mbps * 1.5)}M`, '-bufsize', `${mbps * 2}M`, '-pix_fmt', 'yuv420p', '-profile:v', 'high'];
+    return [hw, sw];
   }
   return [sw];
 }
 
-async function encodeWithFallback(build, opts) {
-  const encs = videoEncoders();
+// מידע על קובץ וידאו: קידוד, רזולוציה, קצב פריימים, HDR, גודל
+async function probe(file) {
+  const out = await run(['-i', file, '-f', 'null', '-t', '0', '-']).catch((e) => e.message);
+  const v = /Stream #[^\n]*Video: ([a-z0-9]+)[^\n]*?(\d{2,5})x(\d{2,5})[^\n]*/.exec(out);
+  const fpsM = v && /([\d.]+) fps/.exec(v[0]);
+  const br = /bitrate: (\d+) kb\/s/.exec(out);
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch (_) {}
+  return {
+    codec: v ? v[1] : '', w: v ? +v[2] : 0, h: v ? +v[3] : 0,
+    fps: fpsM ? Math.round(parseFloat(fpsM[1])) : 0,
+    hdr: /bt2020|arib-std-b67|smpte2084/.test(v ? v[0] : ''),
+    kbps: br ? +br[1] : 0, size,
+    duration: (() => { const m = /Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/.exec(out); return m ? parseTime(m[1]) : 0; })(),
+  };
+}
+// קצב פריימים "נקי" לעריכה: 60 אם המקור 50+, אחרת 30
+const editFps = (p) => (p && p.fps >= 50 ? 60 : 30);
+
+// שמירה באיכות המקור להקלטת מצלמה: אם הווידאו כבר H.264 – רק אורזים מחדש (בלי דחיסה נוספת), אחרת דחיסה באיכות מקסימלית
+async function keepOriginal(input, output, { onProgress, total } = {}) {
+  const p = await probe(input);
+  const audio = await hasAudio(input);
+  const a = audio ? ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'] : ['-an'];
+  if (p.codec === 'h264' || p.codec === 'hevc') {
+    try {
+      return await run(['-fflags', '+genpts', '-i', input, '-map', '0:v:0', ...(audio ? ['-map', '0:a:0'] : []), '-c:v', 'copy', ...(p.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []), ...a, '-movflags', '+faststart', output], { total, onProgress });
+    } catch (_) { /* אריזה מחדש נכשלה – ממשיכים לדחיסה */ }
+  }
+  return encodeWithFallback((enc) => ['-fflags', '+genpts', '-i', input, ...enc, ...a, '-movflags', '+faststart', output],
+    { total, onProgress }, { quality: 'max', w: p.w || 1920, h: p.h || 1080, fps: p.fps || 30 });
+}
+
+async function encodeWithFallback(build, opts, encOpts) {
+  const encs = videoEncoders(encOpts);
   let lastErr;
   for (const enc of encs) {
     try { return await run(build(enc), opts); } catch (e) { lastErr = e; }
@@ -152,14 +200,18 @@ async function silences(file, { noiseDb = -35, minDur = 0.7, pre = '' } = {}) {
 
 // ייצוא סופי: שומר רק את הקטעים שנבחרו, במעבר אחד
 // zoom: { segs, w, h } – זומים לעכבר (אופציונלי)
-async function exportCut(input, segments, output, { enhance = true, onProgress, zoom = null } = {}) {
+// fps: קצב הפלט (30/60) · quality: max/high/small · codec: h264/hevc · maxWidth: 1920 או 3840 (4K)
+async function exportCut(input, segments, output, { enhance = true, onProgress, zoom = null, fps = 30, quality = 'high', codec = 'h264', maxWidth = 1920 } = {}) {
   const audio = await hasAudio(input);
+  const src = await probe(input);
   const expr = segments.map(([s, e]) => `between(t,${s.toFixed(3)},${e.toFixed(3)})`).join('+');
   const total = segments.reduce((a, [s, e]) => a + (e - s), 0);
   const zparts = zoom?.segs?.length ? require('./zoom').graph(zoom.segs, zoom.w, zoom.h, 'v0', 'vz', zoom.z) : [];
   // הפלט הסופי תמיד עד 1920 רוחב (הזום כבר מייצר בגודל הזה, ישירות מהמקור החד)
-  let graph = (zparts.length ? `[0:v]fps=30[v0];${zparts.join(';')};[vz]` : '[0:v]fps=30,') +
-    `select='${expr}',setpts=N/30/TB,scale='min(1920,iw)':-2:flags=lanczos,format=yuv420p[v]`;
+  let graph = (zparts.length ? `[0:v]fps=${fps}[v0];${zparts.join(';')};[vz]` : `[0:v]fps=${fps},`) +
+    `select='${expr}',setpts=N/${fps}/TB,scale='min(${maxWidth},iw)':-2:flags=lanczos,format=yuv420p[v]`;
+  const ow = Math.min(maxWidth, zparts.length ? zoom.w : src.w || 1920);
+  const oh = Math.round(ow * ((src.h || 1080) / (src.w || 1920)));
   if (audio) {
     // שיפור קול: אותה שרשרת כמו ברילסים, מנורמל ל-16- LUFS (סטנדרט לקורסים/יוטיוב)
     const fx = enhance ? ',' + (await require('./audio').chain(input, expr, { I: -16, TP: -1.5, LRA: 11 })) : ',aresample=48000';
@@ -171,11 +223,11 @@ async function exportCut(input, segments, output, { enhance = true, onProgress, 
     return await encodeWithFallback((enc) => [
       '-i', input, '-filter_complex_script', script,
       '-map', '[v]', ...(audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : []),
-      ...enc, '-movflags', '+faststart', output,
-    ], { total, onProgress });
+      ...enc, '-r', String(fps), '-movflags', '+faststart', output,
+    ], { total, onProgress }, { quality, codec, w: ow, h: oh, fps });
   } finally {
     fs.rmSync(script, { force: true });
   }
 }
 
-module.exports = { FFMPEG, run, duration, dimensions, hasAudio, convert, peaks, silences, silencesWindow, exportCut, encodeWithFallback };
+module.exports = { FFMPEG, run, duration, dimensions, probe, editFps, keepOriginal, hasAudio, convert, peaks, silences, silencesWindow, exportCut, encodeWithFallback };

@@ -263,7 +263,7 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
     await ff.encodeWithFallback((enc) => [
       '-i', screen, ...(layout !== 'screen' ? ['-i', camera] : []),
       '-filter_complex_script', script, '-map', '[v]', '-map', '[a]',
-      ...enc, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out,
+      ...enc, '-r', '30', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out,
     ], { total, onProgress });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

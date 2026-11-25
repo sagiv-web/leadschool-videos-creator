@@ -19,11 +19,15 @@ async function init() {
   setSeg('size', String(settings.bubbleSize));
   setSeg('shape', settings.bubbleShape);
   setSeg('layout', settings.reelLayout);
+  $('gridOn').checked = !!settings.grid;
+  $('mirrorOn').checked = settings.mirror !== false;
+  $('countdownSel').value = String(settings.countdown || 3);
 
   await api.permRequest();
   await checkPerms();
   await loadDevices();
   await loadSources();
+  await probeCamera();
   applyBubble();
   startMicPreview();
 }
@@ -59,6 +63,86 @@ async function loadDevices() {
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// ---------- איכות ושליטה במצלמה (לפי יכולות המצלמה בפועל) ----------
+const RES_LADDER = [[3840, 2160, '4K'], [2560, 1440, '1440p'], [1920, 1080, '1080p'], [1280, 720, '720p']];
+let camCaps = null;                       // getCapabilities() של המצלמה הנבחרת
+let camCtl = { focus: false, exposure: false, wb: false, ev: 0 };
+
+// פותחים את המצלמה לרגע ברזולוציה מקסימלית ובודקים מה היא תומכת בו
+async function probeCamera() {
+  const id = $('camera').value;
+  camCaps = null;
+  if (!id || id === 'none') { $('camAdv').hidden = true; return; }
+  $('camAdv').hidden = false;
+  let s;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 60 } } });
+    const t = s.getVideoTracks()[0];
+    camCaps = t.getCapabilities ? t.getCapabilities() : {};
+    const st = t.getSettings();
+    camCaps._maxW = Math.max(camCaps.width?.max || 0, st.width || 0);
+    camCaps._maxH = Math.max(camCaps.height?.max || 0, st.height || 0);
+    camCaps._maxFps = Math.max(camCaps.frameRate?.max || 0, st.frameRate || 0);
+  } catch (e) { console.warn('probe failed', e); camCaps = { _maxW: 1280, _maxH: 720, _maxFps: 30 }; }
+  finally { s && s.getTracks().forEach((t) => t.stop()); }
+  buildQualityUI();
+  buildControlsUI();
+}
+
+function buildQualityUI() {
+  const c = camCaps;
+  // רק רזולוציות שהמצלמה באמת מגיעה אליהן (לפי הצד הארוך והקצר)
+  const fits = RES_LADDER.filter(([w, h]) => Math.max(w, h) <= Math.max(c._maxW, c._maxH) + 1 && Math.min(w, h) <= Math.min(c._maxW, c._maxH) + 1);
+  const list = fits.length ? fits : [RES_LADDER[RES_LADDER.length - 1]];
+  $('camRes').innerHTML = list.map(([w, h, l]) => `<option value="${w}x${h}">${l} (${w}×${h})</option>`).join('');
+  const want = settings.camRes || '1920x1080';
+  $('camRes').value = list.some(([w, h]) => `${w}x${h}` === want) ? want : (list.find(([w]) => w === 1920) ? '1920x1080' : `${list[0][0]}x${list[0][1]}`);
+  const fpsList = c._maxFps >= 59 ? [30, 60] : [30];
+  $('camFps').innerHTML = fpsList.map((f) => `<option value="${f}">${f}fps</option>`).join('');
+  $('camFps').value = fpsList.includes(+settings.camFps) ? String(settings.camFps) : '30';
+  $('capsLine').textContent = `– המצלמה הזו: עד ${c._maxW}×${c._maxH} · ${Math.round(c._maxFps) || 30}fps`;
+}
+
+// מציגים רק שליטות שהמצלמה תומכת בהן
+function buildControlsUI() {
+  const c = camCaps || {};
+  const can = (k) => Array.isArray(c[k]) && c[k].includes('continuous') && (c[k].includes('single-shot') || c[k].includes('manual'));
+  const rows = [];
+  if (can('focusMode')) rows.push(`<label class="chk small"><input type="checkbox" data-ctl="focus" ${camCtl.focus ? 'checked' : ''}> 🎯 נעל פוקוס (כוון את הפנים למרכז ואז סמן)</label>`);
+  if (can('exposureMode')) rows.push(`<label class="chk small"><input type="checkbox" data-ctl="exposure" ${camCtl.exposure ? 'checked' : ''}> ☀️ נעל חשיפה (בלי שינויי בהירות בזמן הצילום)</label>`);
+  if (can('whiteBalanceMode')) rows.push(`<label class="chk small"><input type="checkbox" data-ctl="wb" ${camCtl.wb ? 'checked' : ''}> 🎨 נעל איזון לבן (צבעים יציבים וטבעיים)</label>`);
+  const ev = c.exposureCompensation;
+  if (ev && ev.max > ev.min) rows.push(`<label class="small">פיצוי חשיפה <span id="evVal">${camCtl.ev.toFixed(1)}</span></label><input type="range" id="evRange" min="${ev.min}" max="${ev.max}" step="${ev.step || 0.1}" value="${camCtl.ev}" style="accent-color:var(--accent)">`);
+  $('camCtl').innerHTML = rows.length ? rows.join('') : '<div class="small muted">המצלמה הזו לא מאפשרת נעילת פוקוס/חשיפה מהתוכנה (היא מנהלת אותם לבד).</div>';
+  $('camCtl').querySelectorAll('[data-ctl]').forEach((el) => el.onchange = () => { camCtl[el.dataset.ctl] = el.checked; applyBubble(); });
+  const r = $('evRange');
+  if (r) r.oninput = () => { camCtl.ev = +r.value; $('evVal').textContent = camCtl.ev.toFixed(1); applyBubble(); };
+}
+
+// ההגדרות כ-constraints של MediaStreamTrack (נעילה = single-shot אם יש, אחרת manual)
+function camConstraints() {
+  const c = camCaps || {};
+  const mode = (k, lock) => (!Array.isArray(c[k]) ? null : lock ? (c[k].includes('single-shot') ? 'single-shot' : 'manual') : 'continuous');
+  const adv = {};
+  const f = mode('focusMode', camCtl.focus); if (f) adv.focusMode = f;
+  const e = mode('exposureMode', camCtl.exposure); if (e) adv.exposureMode = e;
+  const w = mode('whiteBalanceMode', camCtl.wb); if (w) adv.whiteBalanceMode = w;
+  if (c.exposureCompensation && c.exposureCompensation.max > c.exposureCompensation.min) adv.exposureCompensation = camCtl.ev;
+  return Object.keys(adv).length ? adv : null;
+}
+async function applyCamControls(track) {
+  const adv = camConstraints();
+  if (!adv || !track) return;
+  try { await track.applyConstraints({ advanced: [adv] }); } catch (e) { console.warn('camera controls', e); }
+}
+const qualityLabel = () => `${($('camRes').selectedOptions[0]?.textContent || '').split(' ')[0]} · ${$('camFps').value}fps`;
+
+$('camRes').onchange = () => { api.setSettings({ camRes: $('camRes').value }); settings.camRes = $('camRes').value; updatePreview(); };
+$('camFps').onchange = () => { api.setSettings({ camFps: +$('camFps').value }); settings.camFps = +$('camFps').value; updatePreview(); };
+$('gridOn').onchange = () => { api.setSettings({ grid: $('gridOn').checked }); settings.grid = $('gridOn').checked; applyBubble(); };
+$('mirrorOn').onchange = () => { api.setSettings({ mirror: $('mirrorOn').checked }); settings.mirror = $('mirrorOn').checked; applyBubble(); };
+$('countdownSel').onchange = () => { settings.countdown = +$('countdownSel').value; api.setSettings({ countdown: settings.countdown }); };
+
 // מצלמה/מיקרופון שהתחברו או התנתקו (למשל אייפון כמצלמה) – הרשימה מתעדכנת לבד
 let devTimer = null;
 navigator.mediaDevices.addEventListener('devicechange', () => {
@@ -68,6 +152,7 @@ navigator.mediaDevices.addEventListener('devicechange', () => {
     const prevCam = $('camera').value, prevMic = $('mic').value;
     await loadDevices();
     // לא שומרים את ההחלפה האוטומטית בהגדרות: כך כשהאייפון חוזר – הוא נבחר שוב לבד
+    if ($('camera').value !== prevCam) await probeCamera();
     applyBubble();
     if ($('mic').value !== prevMic) startMicPreview();
   }, 800);
@@ -113,6 +198,8 @@ function applyBubble() {
     size: settings.bubbleSize, shape: settings.bubbleShape,
     visible: cameraId !== 'none',
     frame: frameState,
+    grid: !!settings.grid, mirror: settings.mirror !== false,
+    controls: camConstraints(),
   });
 }
 // ב"רק אני" – הבועה הופכת לפריים הסופי: רוחבי לשיעור, אנכי (עם הכותרת) לרילס
@@ -125,10 +212,12 @@ function updatePreview() {
     aspect: mode === 'reel' ? '9:16' : '16:9',
     title: mode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()] : [],
     hint: !recordingCam,
+    badge: recordingCam ? recBadge || `● REC · ${qualityLabel()}` : `תצוגה מקדימה · ${qualityLabel()}`,
   };
   applyBubble();
 }
-let camSession = false, currentMode = 'course'; // camSession: הקלטת "רק אני" בתהליך (מהספירה ועד הסוף)
+let lastRecInfo = null;
+let camSession = false, currentMode = 'course', recBadge = ''; // camSession: הקלטת "רק אני" בתהליך (מהספירה ועד הסוף)
 
 async function startMicPreview() {
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
@@ -204,7 +293,7 @@ $('layout').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; 
 $('refresh').onclick = loadSources;
 $('openPerm').onclick = () => api.openScreenSettings();
 $('relaunch').onclick = () => api.relaunch();
-$('camera').onchange = () => { api.setSettings({ cameraId: $('camera').value }); applyBubble(); };
+$('camera').onchange = async () => { api.setSettings({ cameraId: $('camera').value }); await probeCamera(); applyBubble(); };
 $('mic').onchange = () => { api.setSettings({ micId: $('mic').value }); startMicPreview(); };
 $('saveCamera').onchange = () => api.setSettings({ saveCamera: $('saveCamera').checked });
 $('chooseDir').onclick = async () => { $('dir').textContent = await api.chooseDir(); };
@@ -267,7 +356,7 @@ async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
   let screenStream;
   try {
     screenStream = camOnly
-      ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: camId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } })
+      ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: camId }, width: { ideal: +$('camRes').value.split('x')[0] || 1920 }, height: { ideal: +$('camRes').value.split('x')[1] || 1080 }, frameRate: { ideal: +$('camFps').value || 30, max: +$('camFps').value || 30 } } })
       : await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: settings.sourceId, maxWidth: 3840, maxHeight: 2400, maxFrameRate: 30 } },
@@ -280,6 +369,17 @@ async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
     return;
   }
 
+  // ב"רק אני": מחילים את נעילות הפוקוס/החשיפה גם על ערוץ ההקלטה, ומציגים את ההגדרות בפועל
+  let recInfo = null;
+  if (camOnly) {
+    const vt = screenStream.getVideoTracks()[0];
+    await applyCamControls(vt);
+    const st = vt.getSettings();
+    recInfo = { w: st.width, h: st.height, fps: Math.round(st.frameRate || +$('camFps').value), device: $('camera').selectedOptions[0]?.textContent || '' };
+    recBadge = `● REC · ${recInfo.w}×${recInfo.h} · ${recInfo.fps}fps`;
+    $('recInfo').textContent = `${recInfo.w}×${recInfo.h} · ${recInfo.fps}fps`;
+  } else { recBadge = ''; $('recInfo').textContent = ''; }
+  lastRecInfo = recInfo;
   updatePreview(); // ב"רק אני" – התצוגה המקדימה נשארת לאורך כל ההקלטה
   const ok = await countdown(settings.countdown || 3);
   if (!ok) { screenStream.getTracks().forEach((t) => t.stop()); state = 'idle'; return; }
@@ -296,7 +396,10 @@ async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
   if (micStream) tracks.push(...micStream.getAudioTracks().map((t) => t.clone()));
   const main = new MediaStream(tracks);
   const mime = pickMime(['video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm']);
-  recorders = [makeRecorder(main, 'screen', mime, camOnly ? 10_000_000 : 14_000_000, [screenStream])];
+  // קצב נתונים גבוה, לפי גודל התמונה וקצב הפריימים – כדי לא לאבד איכות כבר בהקלטה
+  const vbps = camOnly && lastRecInfo ? Math.min(80_000_000, Math.round(lastRecInfo.w * lastRecInfo.h * lastRecInfo.fps * 0.3)) : 14_000_000;
+  if (lastRecInfo) { lastRecInfo.mbps = Math.round(vbps / 1e6); lastRecInfo.mime = mime; }
+  recorders = [makeRecorder(main, 'screen', mime, vbps, [screenStream])];
 
   if (withCam) {
     try {
@@ -380,7 +483,7 @@ async function stop() {
   await finishRecorders();
   overlay(true, { title: 'שומר את ההקלטה…', progress: 0, note: 'אחרי זה העורך ייפתח אוטומטית' });
   try {
-    await api.recStop({ seconds });
+    await api.recStop({ seconds, recInfo: lastRecInfo });
   } catch (e) {
     alert('שגיאה בשמירה: ' + e.message);
   }

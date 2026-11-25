@@ -67,7 +67,7 @@
 <header class="drag">
   <div class="name" id="name"></div>
   <div style="flex:1"></div>
-  <div class="stats">מקור <span id="origDur">0:00</span> · אחרי עריכה <b id="finalDur">0:00</b></div>
+  <div class="stats"><span id="srcInfo"></span> · מקור <span id="origDur">0:00</span> · אחרי עריכה <b id="finalDur">0:00</b></div>
 </header>
 
 <div id="body">
@@ -95,6 +95,12 @@
       <h2>📤 ייצוא</h2>
       <label class="small">שם הקובץ</label>
       <input id="outName" type="text">
+      <label class="small">איכות</label>
+      <select id="exQuality"><option value="max">מקסימלית – כמעט ללא איבוד (קובץ גדול)</option><option value="high" selected>גבוהה – מומלץ</option><option value="small">קובץ קטן – להעלאה מהירה</option></select>
+      <div class="row">
+        <select id="exRes" title="רזולוציה"><option value="auto" selected>רזולוציה אוטומטית</option><option value="source">כמו המקור (עד 4K)</option><option value="1080">1080p</option></select>
+        <select id="exCodec" title="קידוד"><option value="h264" selected>H.264 – תואם לכל מקום</option><option value="hevc">HEVC – קטן יותר</option></select>
+      </div>
       <label class="chk small"><input type="checkbox" id="enhance" checked> שיפור קול (ניקוי רעשים + עוצמה אחידה)</label>
       <label class="chk small" id="zoomRow" hidden><input type="checkbox" id="zoomOn" checked> <span id="zoomLabel">🔍 זום אוטומטי לעכבר</span></label>
       <button id="exportBtn" class="primary">ייצא סרטון סופי</button>
