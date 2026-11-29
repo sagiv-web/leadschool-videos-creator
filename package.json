@@ -1,7 +1,7 @@
 {
   "name": "sagiv-roth-video-creator",
   "productName": "Sagiv Roth Video Creator",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
   "main": "src/main.js",
   "scripts": {

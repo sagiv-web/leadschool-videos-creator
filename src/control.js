@@ -169,7 +169,9 @@ async function applyCamControls(track) {
 function camSize(mode) {
   const [w, h] = ($('camRes').value || '1920x1080').split('x').map(Number);
   if (mode === 'reel' && camCaps && camCaps._maxH > h) {
-    const H = Math.min(camCaps._maxH, 2160), W = Math.min(camCaps._maxW, Math.round(H * camCaps._maxW / camCaps._maxH));
+    // כל החיישן, בפריים רוחבי (עד 4:3): יש מצלמות שמדווחות גובה מקסימלי שגדול מהרוחב – לא מבקשים פריים "לאורך"
+    const H = Math.min(camCaps._maxH, Math.round(camCaps._maxW * 0.75), 2160);
+    const W = Math.min(camCaps._maxW, Math.round(H * 4 / 3));
     return { width: { ideal: W }, height: { ideal: H } };
   }
   return { width: { ideal: w }, height: { ideal: h } };

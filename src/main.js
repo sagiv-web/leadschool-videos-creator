@@ -50,6 +50,9 @@ const TITLEBAR = process.platform === 'darwin' ? 'hiddenInset' : 'default';
 const webPrefs = { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
 
 // ---------- חלונות ----------
+// ב-Windows/לינוקס כל חלון מקבל שורת תפריט (File/Edit/View) שתופסת מקום – ובסרגל ההקלטה הקטן מסתירה את כפתור "סיום".
+// במק התפריט נמצא בראש המסך, אז שם לא נוגעים.
+function noMenu(win) { if (process.platform !== 'darwin') win.removeMenu(); }
 function createControl() {
   control = new BrowserWindow({
     width: 420, height: 720, minWidth: 380,
@@ -59,6 +62,7 @@ function createControl() {
   });
   // החלון הזה לא יופיע בהקלטה (macOS)
   control.setContentProtection(true);
+  noMenu(control);
   control.loadFile(path.join(__dirname, 'control.html'));
   control.on('closed', () => { control = null; if (bubble) bubble.close(); });
 }
@@ -75,6 +79,7 @@ function createBubble() {
   });
   bubble.setAlwaysOnTop(true, 'screen-saver');
   bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  noMenu(bubble);
   bubble.loadFile(path.join(__dirname, 'bubble.html'));
   bubble.on('closed', () => { bubble = null; });
 }
@@ -86,6 +91,7 @@ function openEditor(target) {
     webPreferences: webPrefs,
   });
   win.__target = target; // { dir, video }
+  noMenu(win);
   win.loadFile(path.join(__dirname, 'editor.html'));
   editors.add(win);
   win.on('closed', () => editors.delete(win));
@@ -164,7 +170,7 @@ ipcMain.handle('control:compact', (_e, on) => {
   if (on) {
     fullBounds = control.getBounds();
     const { workArea } = screen.getDisplayMatching(fullBounds);
-    const w = 330, h = 64;
+    const w = 420, h = 64;
     control.setMinimumSize(200, 50);
     control.setBounds({ x: Math.round(workArea.x + (workArea.width - w) / 2), y: workArea.y + workArea.height - h - 24, width: w, height: h });
     control.setAlwaysOnTop(true, 'floating');

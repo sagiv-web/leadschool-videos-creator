@@ -34,6 +34,9 @@
   .choice.on { border-color: var(--accent); background: rgba(124,92,255,.18); }
 
   /* מצב הקלטה קומפקטי */
+  body.compact { overflow: hidden; }
+  #compact #recInfo { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; flex: 0 1 auto; }
+  #compact button { flex: none; }
   #compact { display: none; height: 100%; align-items: center; gap: 10px; padding: 0 12px; -webkit-app-region: drag; background: #1b1b22; border-radius: 12px; }
   body.compact #setup { display: none; }
   body.compact #compact { display: flex; }
