@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הורדת Sagiv Roth Video Creator</title>
+<meta name="description" content="תוכנה חינמית להקלטת שיעורים ורילסים עם עריכה אוטומטית: חיתוך שקטים, כתוביות בעברית וסאונד מקצועי.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f7f6fb; --card: #ffffff; --ink: #17151f; --muted: #6b6880; --line: #e6e3ef;
+    --accent: #6d4cff; --accent-2: #8f75ff; --accent-soft: #efebff; --ok: #12a46b; --warn: #b7791f; --warn-soft: #fff6e6;
+    --code-bg: #15131c; --code-ink: #e9e6ff; --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 Heebo, -apple-system, "Segoe UI", Arial, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
+
+  /* פתיח */
+  .hero { background: radial-gradient(1200px 400px at 50% -120px, #d9d0ff 0%, transparent 70%), var(--bg); padding: 56px 0 28px; text-align: center; }
+  .logo { width: 76px; height: 76px; border-radius: 22px; margin: 0 auto 18px; display: grid; place-items: center; font-size: 38px;
+          background: linear-gradient(140deg, var(--accent), var(--accent-2)); box-shadow: 0 12px 30px rgba(109,76,255,.35); }
+  h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.15; margin: 0 0 10px; font-weight: 900; letter-spacing: -.5px; }
+  .sub { font-size: clamp(17px, 2.4vw, 20px); color: var(--muted); margin: 0 auto 20px; max-width: 620px; }
+  .badges { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .badge { background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 14px; font-weight: 600; }
+  .cta { display: inline-block; margin-top: 26px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; font-size: 18px;
+         padding: 14px 30px; border-radius: 14px; box-shadow: 0 8px 22px rgba(109,76,255,.35); transition: transform .15s; }
+  .cta:hover { transform: translateY(-2px); }
+
+  /* יכולות */
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: 34px 0 10px; }
+  .feature { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .feature .ic { font-size: 26px; }
+  .feature h3 { margin: 6px 0 4px; font-size: 17px; }
+  .feature p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+  section { margin: 46px 0; }
+  h2 { font-size: clamp(24px, 3.6vw, 30px); margin: 0 0 6px; font-weight: 800; }
+  .lead { color: var(--muted); margin: 0 0 22px; }
+
+  /* לשוניות מערכת הפעלה */
+  .tabs { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 5px; gap: 5px; margin-bottom: 18px; }
+  .tab { border: 0; background: transparent; font: inherit; font-weight: 700; font-size: 17px; padding: 10px 22px; border-radius: 12px; cursor: pointer; color: var(--muted); }
+  .tab[aria-selected="true"] { background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(109,76,255,.3); }
+  .detected { font-size: 13px; color: var(--muted); margin: -8px 0 16px; }
+  .panel[hidden] { display: none; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; display: grid; gap: 22px; }
+  .steps > li { counter-increment: s; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .steps > li::before { content: counter(s); width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+                        background: var(--accent-soft); color: var(--accent); font-weight: 900; font-size: 20px; }
+  .steps h3 { margin: 6px 0 4px; font-size: 18px; }
+  .steps p { margin: 0 0 8px; color: #3c394b; }
+  kbd { font: 600 14px -apple-system, "Segoe UI", sans-serif; background: #fff; border: 1px solid #cfcadf; border-bottom-width: 3px;
+        border-radius: 8px; padding: 2px 9px; display: inline-block; direction: ltr; white-space: nowrap; }
+
+  /* פקודה להעתקה */
+  .cmd { direction: ltr; display: flex; align-items: stretch; background: var(--code-bg); border-radius: 14px; overflow: hidden; margin: 10px 0 4px; }
+  .cmd code { flex: 1; min-width: 0; color: var(--code-ink); font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 14px 16px;
+              overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+  .copy { direction: rtl; border: 0; background: var(--accent); color: #fff; font: inherit; font-weight: 700; padding: 0 20px; cursor: pointer; min-width: 112px; transition: background .15s; }
+  .copy:hover { background: var(--accent-2); }
+  .copy.done { background: var(--ok); }
+  .hint { font-size: 14px; color: var(--muted); }
+
+  .note { border-radius: 14px; padding: 14px 16px; font-size: 15px; margin-top: 10px; }
+  .note.warn { background: var(--warn-soft); border: 1px solid #f3dcae; color: #6b4a12; }
+  .note.ok { background: #e9f8f1; border: 1px solid #bfe9d5; color: #0d5c3d; }
+  .note b { color: inherit; }
+
+  /* שימוש */
+  .use { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .use .card { padding: 20px; }
+  .use .num { font-weight: 900; color: var(--accent); font-size: 14px; letter-spacing: .5px; }
+  .use h3 { margin: 4px 0 6px; font-size: 18px; }
+  .use p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  /* שאלות */
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 18px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 700; padding: 12px 0; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--accent); font-size: 22px; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details p, details ul { margin: 0 0 14px; color: #3c394b; }
+
+  .req { display: flex; flex-wrap: wrap; gap: 10px; }
+  .req span { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; font-size: 15px; }
+
+  footer { text-align: center; color: var(--muted); font-size: 14px; padding: 30px 0 50px; }
+
+  @media (max-width: 560px) {
+    .card { padding: 18px; }
+    .steps > li { grid-template-columns: 36px minmax(0, 1fr); gap: 10px; }
+    .steps > li::before { width: 36px; height: 36px; font-size: 17px; border-radius: 11px; }
+    .copy { min-width: 84px; padding: 0 12px; }
+    .tab { padding: 9px 16px; font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="logo">🎬</div>
+    <h1>Sagiv Roth Video Creator</h1>
+    <p class="sub">מקליטים את עצמכם או את המסך, והתוכנה עורכת לבד: חותכת שקטים, מוסיפה כתוביות בעברית ומשפרת את הסאונד.</p>
+    <div class="badges">
+      <span class="badge">💸 חינם לגמרי</span>
+      <span class="badge">🔒 הכול נשאר על המחשב שלכם</span>
+      <span class="badge">🍎 מק &nbsp;·&nbsp; 🪟 Windows</span>
+    </div>
+    <a class="cta" href="#install">להתקנה ←</a>
+
+    <div class="features">
+      <div class="feature"><div class="ic">🖥️</div><h3>מסך + מצלמה</h3><p>הקלטת שיעורים עם בועת מצלמה, או רק אתם על כל המסך.</p></div>
+      <div class="feature"><div class="ic">📱</div><h3>רילסים מוכנים</h3><p>פורמט אנכי, כתוביות בעברית, כותרת וזומים, מוכן לפרסום.</p></div>
+      <div class="feature"><div class="ic">✂️</div><h3>עריכה אוטומטית</h3><p>שקטים, "אממ" והפסקות נחתכים לבד, ואפשר לכתוב לתוכנה איך לערוך.</p></div>
+      <div class="feature"><div class="ic">🎙️</div><h3>סאונד מקצועי</h3><p>ניקוי רעשים ועוצמה אחידה, בסגנון פודקאסט.</p></div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section id="install">
+    <h2>התקנה: דקה אחת</h2>
+    <p class="lead">בחרו את סוג המחשב שלכם, והעתיקו שורה אחת. לא צריך להבין במחשבים, רק להעתיק ולהדביק.</p>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-mac" aria-controls="panel-mac" aria-selected="true">🍎 יש לי מק</button>
+      <button class="tab" role="tab" id="tab-win" aria-controls="panel-win" aria-selected="false">🪟 יש לי Windows</button>
+    </div>
+    <div class="detected" id="detected"></div>
+
+    <!-- מק -->
+    <div class="panel card" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac">
+      <ol class="steps">
+        <li>
+          <div>
+            <h3>פותחים את "טרמינל"</h3>
+            <p>לוחצים <kbd>⌘ Command</kbd> + <kbd>רווח</kbd>, כותבים <b>Terminal</b>, ולוחצים <kbd>Enter</kbd>. ייפתח חלון עם טקסט, זה בסדר גמור.</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>מעתיקים את השורה ומדביקים אותה בטרמינל</h3>
+            <p>לוחצים על <b>"העתק"</b>, עוברים לחלון הטרמינל, מדביקים עם <kbd>⌘ Command</kbd> + <kbd>V</kbd>, ולוחצים <kbd>Enter</kbd>.</p>
+            <div class="cmd"><code id="cmd-mac"></code><button class="copy" data-target="cmd-mac">📋 העתק</button></div>
+            <p class="hint">ההתקנה מורידה כ-120MB, ולוקחת דקה או שתיים.</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>מאשרים הרשאות, וזהו</h3>
+            <p>התוכנה תיפתח לבד ותשאל איך קוראים לכם. מק יבקש אישור ל<b>מצלמה</b> ול<b>מיקרופון</b>, ומאשרים.</p>
+            <div class="note warn">
+              <b>להקלטת מסך (חשוב):</b> פותחים <b>הגדרות מערכת ← פרטיות ואבטחה ← הקלטת מסך ושמע מערכת</b>, מדליקים את <b>Sagiv Roth Video Creator</b>, ופותחים את התוכנה מחדש.
+              בלי זה, הקלטת המסך תצא שחורה. אם אתם מקליטים רק את עצמכם, לא חייבים.
+            </div>
+            <div class="note ok">בפעמים הבאות פותחים את התוכנה כמו כל תוכנה: <kbd>⌘ Command</kbd> + <kbd>רווח</kbd>, ומקלידים <b>Sagiv</b>.</div>
+          </div>
+        </li>
+      </ol>
+    </div>
+
+    <!-- Windows -->
+    <div class="panel card" id="panel-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+      <ol class="steps">
+        <li>
+          <div>
+            <h3>פותחים את "PowerShell"</h3>
+            <p>לוחצים על כפתור <b>התחל</b> (או <kbd>⊞ Win</kbd>), כותבים <b>PowerShell</b>, ולוחצים <kbd>Enter</kbd>. לא צריך הרשאות מנהל.</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>מעתיקים את השורה ומדביקים אותה</h3>
+            <p>לוחצים על <b>"העתק"</b>, עוברים לחלון של PowerShell, לוחצים <b>קליק ימני</b> בתוך החלון כדי להדביק, ואז <kbd>Enter</kbd>.</p>
+            <div class="cmd"><code id="cmd-win"></code><button class="copy" data-target="cmd-win">📋 העתק</button></div>
+            <p class="hint">ההתקנה מורידה כ-140MB, ולוקחת דקה או שתיים.</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>זהו, התוכנה נפתחת</h3>
+            <p>התוכנה תיפתח לבד ותשאל איך קוראים לכם. אם Windows שואל על גישה למצלמה או למיקרופון, מאשרים.</p>
+            <div class="note ok">בפעמים הבאות פותחים את התוכנה מהקיצור <b>Sagiv Roth Video Creator</b> על <b>שולחן העבודה</b>, או מתפריט התחל.</div>
+            <div class="note warn">אם מופיעה ההודעה <b>"Windows הגן על המחשב שלך"</b>, לוחצים <b>מידע נוסף ← הפעל בכל זאת</b>.</div>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <h2>איך משתמשים</h2>
+    <p class="lead">שלושה צעדים, והעריכה נעשית לבד.</p>
+    <div class="use">
+      <div class="card"><div class="num">צעד 1</div><h3>בוחרים מה מצלמים</h3><p><b>מסך + מצלמה</b> לשיעורים, או <b>רק מצלמה + מיקרופון</b> להצגה עצמית ולרילסים.</p></div>
+      <div class="card"><div class="num">צעד 2</div><h3>מקליטים</h3><p>לוחצים <b>התחל הקלטה</b>, בוחרים <b>📚 שיעור</b> או <b>📱 רילס</b>, ומדברים. בסיום לוחצים <b>סיום</b>.</p></div>
+      <div class="card"><div class="num">צעד 3</div><h3>אומרים איך לערוך</h3><p>כותבים במילים שלכם, למשל "חיתוכים מהירים, הדגשה בכחול", או פשוט לוחצים <b>ערוך כרגיל</b>.</p></div>
+    </div>
+    <div class="note ok" style="margin-top:14px">הסרטונים המוכנים נשמרים בתיקיית <b>סרטונים</b> (במק: <b>סרטים</b>) ← <b>Sagiv Roth Videos</b>. בעורך יש כפתור 📁 שפותח אותם ישירות.</div>
+  </section>
+
+  <section>
+    <h2>שאלות נפוצות</h2>
+    <details>
+      <summary>זה באמת בחינם?</summary>
+      <p>כן. התוכנה רצה על המחשב שלכם, בלי מנויים, בלי הרשמה ובלי עלות לכל סרטון.</p>
+    </details>
+    <details>
+      <summary>למה צריך להעתיק שורה ולא פשוט להוריד קובץ?</summary>
+      <p>ככה ההתקנה עוקפת את האזהרות של מק ו-Windows על "תוכנה לא מזוהה". זה בטוח, וזו דרך מקובלת להתקין כלים חינמיים. השורה רק מורידה את התוכנה, מתקינה ופותחת אותה.</p>
+    </details>
+    <details>
+      <summary>הכתוביות לוקחות הרבה זמן בפעם הראשונה</summary>
+      <p>בפעם הראשונה שיוצרים רילס עם כתוביות, התוכנה מורידה מודל עברית לתמלול (כ-1.6GB). זה קורה פעם אחת בלבד. מהפעם הבאה זה מהיר.</p>
+    </details>
+    <details>
+      <summary>הקלטת המסך יוצאת שחורה (מק)</summary>
+      <p>צריך לאשר "הקלטת מסך": <b>הגדרות מערכת ← פרטיות ואבטחה ← הקלטת מסך ושמע מערכת</b>, להדליק את <b>Sagiv Roth Video Creator</b>, ולפתוח את התוכנה מחדש.</p>
+    </details>
+    <details>
+      <summary>אפשר להשתמש באייפון כמצלמה?</summary>
+      <p>במק כן: מניחים את האייפון יציב ולרוחב ליד המק (Continuity Camera), והוא מופיע ברשימת המצלמות בתוכנה. אפשר גם לחבר מיקרופון חיצוני ולבחור אותו ברשימת המיקרופונים.</p>
+    </details>
+    <details>
+      <summary>איך מעדכנים את התוכנה?</summary>
+      <p>לא צריך לעשות כלום. כשיש גרסה חדשה, התוכנה מורידה אותה לבד, ונפתחת מחדש מעודכנת.</p>
+    </details>
+    <details>
+      <summary>ההתקנה נתקעה או הופיעה שגיאה</summary>
+      <ul>
+        <li>ודאו שהעתקתם את <b>כל</b> השורה, עם כפתור "העתק".</li>
+        <li>ודאו שיש חיבור לאינטרנט, ונסו שוב. אפשר להריץ את אותה שורה כמה פעמים שרוצים.</li>
+        <li>עדיין לא עובד? צלמו מסך של החלון ושלחו לנו.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section>
+    <h2>דרישות</h2>
+    <div class="req">
+      <span>🍎 מק: macOS 11 ומעלה (שבב Apple או Intel)</span>
+      <span>🪟 Windows 10 / 11 (64-bit)</span>
+      <span>💾 כ-3GB פנויים</span>
+      <span>🎥 מצלמה ומיקרופון</span>
+    </div>
+  </section>
+
+</main>
+
+<footer>Sagiv Roth Video Creator &nbsp;·&nbsp; חינם לתלמידי האקדמיה</footer>
+
+<script>
+  // ---- הגדרות: אם שם המאגר ב-GitHub ישתנה, מעדכנים רק כאן ----
+  const REPO = 'sagiv-web/leadschool-videos-creator-download';
+  const RAW = 'https://raw.githubusercontent.com/' + REPO + '/main/';
+  document.getElementById('cmd-mac').textContent = 'curl -fsSL ' + RAW + 'install.sh | bash';
+  document.getElementById('cmd-win').textContent = 'irm ' + RAW + 'install.ps1 | iex';
+
+  // ---- לשוניות ----
+  const tabs = { mac: document.getElementById('tab-mac'), win: document.getElementById('tab-win') };
+  const panels = { mac: document.getElementById('panel-mac'), win: document.getElementById('panel-win') };
+  function show(os) {
+    for (const k of ['mac', 'win']) {
+      tabs[k].setAttribute('aria-selected', String(k === os));
+      panels[k].hidden = k !== os;
+    }
+  }
+  tabs.mac.onclick = () => show('mac');
+  tabs.win.onclick = () => show('win');
+
+  // זיהוי אוטומטי של סוג המחשב
+  const ua = navigator.userAgent || '';
+  const isWin = /Windows/i.test(ua), isMac = /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua);
+  const isPhone = /iPhone|iPad|Android/i.test(ua);
+  if (isWin) { show('win'); document.getElementById('detected').textContent = 'זיהינו שאתם על Windows ✓'; }
+  else if (isMac) { show('mac'); document.getElementById('detected').textContent = 'זיהינו שאתם על מק ✓'; }
+  else if (isPhone) { document.getElementById('detected').textContent = '📱 נראה שאתם בטלפון. את ההתקנה עושים במחשב, אז פתחו את הדף הזה שם.'; }
+
+  // ---- כפתור העתקה ----
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (__) {}
+      ta.remove(); return ok;
+    }
+  }
+  document.querySelectorAll('.copy').forEach((btn) => {
+    btn.onclick = async () => {
+      const ok = await copyText(document.getElementById(btn.dataset.target).textContent);
+      btn.textContent = ok ? '✓ הועתק' : 'סמנו והעתיקו ידנית';
+      btn.classList.toggle('done', ok);
+      setTimeout(() => { btn.textContent = '📋 העתק'; btn.classList.remove('done'); }, 2200);
+    };
+  });
+</script>
+</body>
+</html>
