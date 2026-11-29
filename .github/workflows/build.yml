@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, platform: mac, arch: arm64 }
-          - { os: macos-14, platform: mac, arch: x64 }
+          - { os: macos-latest, platform: mac, arch: arm64 }
+          - { os: macos-latest, platform: mac, arch: x64 }
           - { os: windows-latest, platform: win, arch: x64 }
     runs-on: ${{ matrix.os }}
     env:
@@ -36,7 +36,7 @@ jobs:
       - name: whisper.cpp (mac, static build with Metal)
         if: matrix.platform == 'mac'
         run: |
-          git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp
+          git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp || git clone --depth 1 https://github.com/ggml-org/whisper.cpp
           A=${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}
           cmake -S whisper.cpp -B wb -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
             -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_ARCHITECTURES=$A \
@@ -47,16 +47,17 @@ jobs:
           file vendor/whisper/whisper-cli
           otool -L vendor/whisper/whisper-cli
 
-      - name: whisper.cpp (windows, official build)
+      - name: whisper.cpp (windows, static build from source)
         if: matrix.platform == 'win'
-        shell: pwsh
+        shell: bash
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/releases/download/$env:WHISPER_VERSION/whisper-bin-x64.zip" -OutFile w.zip
-          Expand-Archive w.zip -DestinationPath w
-          New-Item -ItemType Directory -Force vendor/whisper | Out-Null
-          Get-ChildItem -Recurse w -Include *.exe,*.dll | Copy-Item -Destination vendor/whisper
-          Get-ChildItem vendor/whisper
+          git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp || git clone --depth 1 https://github.com/ggml-org/whisper.cpp
+          cmake -S whisper.cpp -B wb -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          cmake --build wb --config Release -j 4 --target whisper-cli
+          mkdir -p vendor/whisper
+          find wb -name "whisper-cli.exe" -exec cp {} vendor/whisper/ \;
+          find wb -name "*.dll" -exec cp {} vendor/whisper/ \; || true
+          ls -la vendor/whisper
 
       - name: build app
         shell: bash
