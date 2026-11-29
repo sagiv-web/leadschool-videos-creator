@@ -25,7 +25,8 @@
   details summary::-webkit-details-marker { display: none; }
   a { color: var(--accent2); }
   #ask { position: fixed; inset: 0; background: rgba(10,10,14,.94); display: none; align-items: center; justify-content: center; z-index: 6; padding: 20px; }
-  #ask.show { display: flex; }
+  #ask.show, #welcome.show { display: flex; }
+  #welcome { position: fixed; inset: 0; background: rgba(10,10,14,.96); display: none; align-items: center; justify-content: center; z-index: 7; padding: 20px; }
   .askbox { width: 100%; display: flex; flex-direction: column; gap: 12px; }
   .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 8px; font-size: 15px; font-weight: 600; border-radius: 14px; }
@@ -54,6 +55,7 @@
   <header class="drag">
     <h1>🎬 Leadschool Videos Creator</h1>
     <div class="muted small">מסך + מצלמה + מיקרופון → נשמר אוטומטית → נפתח לעריכה <span id="ver" style="opacity:.6"></span></div>
+    <div id="updating" class="banner" style="margin-top:8px" hidden></div>
     <div id="updated" class="banner" style="margin-top:8px; color:var(--green); border-color:rgba(46,204,143,.4); background:rgba(46,204,143,.1)" hidden>✨ התוכנה עודכנה לגרסה החדשה</div>
   </header>
   <main>
@@ -152,6 +154,16 @@
   <button id="pauseBtn" title="השהה (⌘⇧P)">⏸</button>
   <button id="cancelBtn" title="מחק הקלטה">🗑</button>
   <button id="stopBtn" class="danger" title="עצור (⌘⇧R)">⏹ סיום</button>
+</div>
+
+<div id="welcome">
+  <div class="askbox">
+    <h1 style="text-align:center">👋 ברוך הבא ל-Leadschool Videos Creator</h1>
+    <div class="small muted" style="text-align:center">כאן מקליטים שיעורים ורילסים – והעריכה נעשית לבד.</div>
+    <label class="small">איך קוראים לך? (כדי שהשם ייכתב נכון בכתוביות ובשמות הקבצים)</label>
+    <input id="wName" type="text" placeholder="לדוגמה: דנה כהן">
+    <button id="wGo" class="primary">יאללה, מתחילים</button>
+  </div>
 </div>
 
 <div id="ask">

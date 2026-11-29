@@ -1,0 +1,84 @@
+# בונה את גרסת התלמידים למק (Apple Silicon + Intel) ול-Windows, וארוז הכל בתוך התוכנה:
+# ffmpeg, כלי התמלול (whisper.cpp), פונטים ומודל ניקוי רעשים. מודל העברית יורד בתוך התוכנה בפעם הראשונה.
+name: build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, platform: mac, arch: arm64 }
+          - { os: macos-14, platform: mac, arch: x64 }
+          - { os: windows-latest, platform: win, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      WHISPER_VERSION: v1.7.5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci
+
+      - name: ffmpeg for the target platform
+        shell: bash
+        run: |
+          rm -f node_modules/ffmpeg-static/ffmpeg node_modules/ffmpeg-static/ffmpeg.exe
+          export npm_config_arch=${{ matrix.arch }}
+          export npm_config_platform=${{ matrix.platform == 'mac' && 'darwin' || 'win32' }}
+          node node_modules/ffmpeg-static/install.js
+          ls -la node_modules/ffmpeg-static/
+
+      - name: whisper.cpp (mac, static build with Metal)
+        if: matrix.platform == 'mac'
+        run: |
+          git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp
+          A=${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}
+          cmake -S whisper.cpp -B wb -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_ARCHITECTURES=$A \
+            -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          cmake --build wb --config Release -j 4 --target whisper-cli
+          mkdir -p vendor/whisper
+          cp wb/bin/whisper-cli vendor/whisper/
+          file vendor/whisper/whisper-cli
+          otool -L vendor/whisper/whisper-cli
+
+      - name: whisper.cpp (windows, official build)
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/releases/download/$env:WHISPER_VERSION/whisper-bin-x64.zip" -OutFile w.zip
+          Expand-Archive w.zip -DestinationPath w
+          New-Item -ItemType Directory -Force vendor/whisper | Out-Null
+          Get-ChildItem -Recurse w -Include *.exe,*.dll | Copy-Item -Destination vendor/whisper
+          Get-ChildItem vendor/whisper
+
+      - name: build app
+        shell: bash
+        run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --dir --publish never
+
+      - name: package (mac, ad-hoc signed)
+        if: matrix.platform == 'mac'
+        run: |
+          APP=$(find dist -maxdepth 2 -name "*.app" | head -1)
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" "LeadschoolVideosCreator-mac-${{ matrix.arch }}.zip"
+          ls -la *.zip
+
+      - name: package (windows)
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/win-unpacked/* -DestinationPath LeadschoolVideosCreator-win-x64.zip
+          Get-ChildItem *.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeadschoolVideosCreator-${{ matrix.platform }}-${{ matrix.arch }}
+          path: LeadschoolVideosCreator-*.zip
+          retention-days: 14

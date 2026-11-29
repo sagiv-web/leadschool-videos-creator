@@ -10,6 +10,11 @@ try {
   if (p) FFMPEG = p.replace('app.asar', 'app.asar.unpacked');
 } catch (_) { /* fallback to system ffmpeg */ }
 
+// נתיב בתוך פילטר של ffmpeg: ב-Windows "C:\\..." – לוכסנים קדימה ונקודתיים מוגנים (C\:/Users/...)
+function fp(p) {
+  return String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+}
+
 function parseTime(str) {
   const m = /(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(str);
   return m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : null;
@@ -72,6 +77,17 @@ function videoEncoders({ quality = 'high', codec = 'h264', w = 1920, h = 1080, f
   const sw = hevc
     ? ['-c:v', 'libx265', '-preset', 'fast', '-crf', String(q.crf + 2), '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1']
     : ['-c:v', 'libx264', '-preset', q.preset, '-crf', String(q.crf), '-pix_fmt', 'yuv420p'];
+  if (process.platform === 'win32') {
+    // Windows: מנסים את כרטיס המסך (NVIDIA → Intel → AMD) ואז קידוד רגיל
+    const b = ['-b:v', `${mbps}M`, '-maxrate', `${Math.round(mbps * 1.5)}M`, '-bufsize', `${mbps * 2}M`, '-pix_fmt', 'yuv420p'];
+    const c = hevc ? 'hevc' : 'h264';
+    return [
+      ['-c:v', `${c}_nvenc`, '-preset', 'p5', ...b, ...(hevc ? ['-tag:v', 'hvc1'] : [])],
+      ['-c:v', `${c}_qsv`, ...b, ...(hevc ? ['-tag:v', 'hvc1'] : [])],
+      ['-c:v', `${c}_amf`, ...b, ...(hevc ? ['-tag:v', 'hvc1'] : [])],
+      sw,
+    ];
+  }
   if (process.platform === 'darwin') {
     const hw = hevc
       ? ['-c:v', 'hevc_videotoolbox', '-b:v', `${mbps}M`, '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1']
@@ -230,4 +246,4 @@ async function exportCut(input, segments, output, { enhance = true, onProgress, 
   }
 }
 
-module.exports = { FFMPEG, run, duration, dimensions, probe, editFps, keepOriginal, hasAudio, convert, peaks, silences, silencesWindow, exportCut, encodeWithFallback };
+module.exports = { fp, FFMPEG, run, duration, dimensions, probe, editFps, keepOriginal, hasAudio, convert, peaks, silences, silencesWindow, exportCut, encodeWithFallback };

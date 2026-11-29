@@ -466,6 +466,9 @@ $('inGo').onclick = async () => {
   if (d.project?.segs?.length) { undoStack.push(snapshot()); segs = d.project.segs; changed(); }
 };
 
+// ב-Windows: Ctrl במקום ⌘
+if (!/Mac/.test(navigator.platform)) document.querySelectorAll('kbd').forEach((k) => { k.textContent = k.textContent.replace('⌘', 'Ctrl+').replace('⇧', 'Shift+'); });
+
 // ---------- טעינה ----------
 (async function load() {
   const data = await api.editorLoad();

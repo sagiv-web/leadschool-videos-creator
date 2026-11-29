@@ -1,7 +1,7 @@
 {
   "name": "leadschool-videos-creator",
   "productName": "Leadschool Videos Creator",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
   "main": "src/main.js",
   "scripts": {
@@ -38,6 +38,23 @@
         "NSMicrophoneUsageDescription": "המיקרופון משמש להקלטת הקול שלך.",
         "NSScreenCaptureUsageDescription": "צילום המסך משמש להקלטת השיעור."
       }
+    },
+    "extraResources": [
+      {
+        "from": "vendor/whisper",
+        "to": "whisper",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "dir"
+      ]
     }
   }
 }

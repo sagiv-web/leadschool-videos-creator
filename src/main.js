@@ -10,11 +10,12 @@ const ff = require('./ffmpeg');
 const pipeline = require('./pipeline');
 const whisper = require('./whisper');
 const instructions = require('./instructions');
+const updater = require('./updater');
 
 // ---------- הגדרות ----------
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = {
-  outputDir: path.join(os.homedir(), 'Movies', 'Leadschool Videos'),
+  outputDir: path.join(app.getPath('videos'), 'Leadschool Videos'), // מק: סרטים · Windows: סרטונים
   sourceId: null,
   cameraId: '',
   micId: '',
@@ -25,7 +26,7 @@ const DEFAULTS = {
   countdown: 3,
   mode: 'course',        // course | reel
   reelLayout: 'split',   // cam | split
-  speaker: 'שגיב',
+  speaker: '',           // השם של המשתמש (לכתוביות ולשם הקובץ) – נשאל בפתיחה הראשונה
 };
 let settings = { ...DEFAULTS };
 // מעבר מהשם הקודם (Course Recorder): מעתיקים הגדרות קיימות, כך שתיקיית השמירה וההעדפות נשמרות
@@ -40,13 +41,15 @@ let control, bubble;
 const editors = new Set();
 
 const PRELOAD = path.join(__dirname, 'preload.js');
+// במק: שורת כותרת שקופה עם הכפתורים בפינה. ב-Windows: שורת כותרת רגילה (אחרת כפתורי החלון נעלמים)
+const TITLEBAR = process.platform === 'darwin' ? 'hiddenInset' : 'default';
 const webPrefs = { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
 
 // ---------- חלונות ----------
 function createControl() {
   control = new BrowserWindow({
     width: 420, height: 720, minWidth: 380,
-    titleBarStyle: 'hiddenInset',
+    titleBarStyle: TITLEBAR,
     backgroundColor: '#14141a',
     webPreferences: webPrefs,
   });
@@ -75,7 +78,7 @@ function createBubble() {
 function openEditor(target) {
   const win = new BrowserWindow({
     width: 1280, height: 840, minWidth: 900, minHeight: 600,
-    titleBarStyle: 'hiddenInset', backgroundColor: '#14141a',
+    titleBarStyle: TITLEBAR, backgroundColor: '#14141a',
     webPreferences: webPrefs,
   });
   win.__target = target; // { dir, video }
@@ -429,5 +432,35 @@ app.whenReady().then(() => {
   if (process.env.CR_EDIT) openExisting(process.env.CR_EDIT);
   app.on('activate', () => { showControl(); if (!bubble) createBubble(); });
 });
+// ---------- בדיקה עצמית (לאבחון התקנות: CR_SELFTEST=<קובץ פלט>) ----------
+if (process.env.CR_SELFTEST) {
+  app.whenReady().then(async () => {
+    const r = { platform: process.platform, arch: process.arch, packaged: app.isPackaged, version: app.getVersion() };
+    try { r.ffmpeg = ff.FFMPEG; r.ffmpegOk = require('child_process').spawnSync(ff.FFMPEG, ['-version']).stdout.toString().startsWith('ffmpeg version'); } catch (e) { r.ffmpegErr = e.message; }
+    r.whisper = whisper.status();
+    r.fonts = fs.existsSync(path.join(__dirname, 'fonts').replace('app.asar', 'app.asar.unpacked'));
+    r.rnnoise = fs.existsSync(require('./audio').MODEL);
+    r.videosDir = DEFAULTS.outputDir;
+    r.updater = updater.enabled();
+    fs.writeFileSync(process.env.CR_SELFTEST, JSON.stringify(r, null, 2));
+    app.exit(0);
+  });
+}
+
+// ---------- עדכון אוטומטי (גרסת התלמידים) ----------
+// בודק בפתיחה וכל 3 שעות; מתעדכן רק כשלא מקליטים ולא עורכים
+async function autoUpdate() {
+  if (!updater.enabled()) return;
+  let info = null;
+  try { info = await updater.check(); } catch (e) { console.warn('update check', e.message); }
+  if (!info) return;
+  const busy = () => !!session || [...editors].some((w) => pipeline.getStatus(w.__target?.video)?.running);
+  if (busy()) { setTimeout(autoUpdate, 10 * 60 * 1000); return; }
+  const send = (p) => control?.webContents.send('update:status', { version: info.version, p });
+  send(0);
+  try { await updater.apply(info, (p) => send(p)); } catch (e) { control?.webContents.send('update:status', { error: e.message }); }
+}
+app.whenReady().then(() => { setTimeout(autoUpdate, 8000); setInterval(autoUpdate, 3 * 60 * 60 * 1000); });
+
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());

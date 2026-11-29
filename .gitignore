@@ -4,3 +4,4 @@ dist/
 .lock-hash
 .launch.log
 .DS_Store
+vendor/

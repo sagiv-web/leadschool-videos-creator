@@ -7,7 +7,7 @@ const ff = require('./ffmpeg');
 const MODEL = path.join(__dirname, 'models', 'sh.rnnn').replace('app.asar', 'app.asar.unpacked');
 
 // ניקוי רעשים נוירוני – mix=0.85 משאיר מעט מהמקור כדי שהקול יישמע טבעי
-const denoise = () => (fs.existsSync(MODEL) ? `aresample=48000,arnndn=m='${MODEL}':mix=0.85,` : 'afftdn=nr=12:nf=-55:tn=1,');
+const denoise = () => (fs.existsSync(MODEL) ? `aresample=48000,arnndn=m='${ff.fp(MODEL)}':mix=0.85,` : 'afftdn=nr=12:nf=-55:tn=1,');
 
 // עיבוד דיבור לפי סגנון הבית (בלי הנרמול – הוא מתווסף בנפרד)
 const voice = () =>
@@ -44,6 +44,6 @@ async function chain(input, selectExpr, { I = -14, TP = -1.5, LRA = 7 } = {}) {
 }
 
 // ניקוי רעשים מלא (בלי mix) – לזיהוי שקטים בלבד
-const detectPre = () => (fs.existsSync(MODEL) ? `highpass=f=75,aresample=48000,arnndn=m='${MODEL}'` : 'highpass=f=75,afftdn=nr=20:nf=-50');
+const detectPre = () => (fs.existsSync(MODEL) ? `highpass=f=75,aresample=48000,arnndn=m='${ff.fp(MODEL)}'` : 'highpass=f=75,afftdn=nr=20:nf=-50');
 
 module.exports = { chain, detectPre, MODEL };

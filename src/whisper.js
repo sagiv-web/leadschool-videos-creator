@@ -14,15 +14,20 @@ const MODELS = [
 const modelDir = () => path.join(app.getPath('userData'), 'models');
 const modelPath = () => path.join(modelDir(), 'ggml-he.bin');
 
-const BIN_CANDIDATES = [
-  '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli',
-  '/opt/homebrew/bin/whisper-cpp', '/usr/local/bin/whisper-cpp',
-];
+const EXE = process.platform === 'win32' ? '.exe' : '';
 function findBinary() {
-  for (const p of BIN_CANDIDATES) if (fs.existsSync(p)) return p;
-  for (const dir of (process.env.PATH || '').split(':')) {
+  const cands = [
+    // גרסת התלמידים: כלי התמלול ארוז בתוך התוכנה
+    process.resourcesPath && path.join(process.resourcesPath, 'whisper', 'whisper-cli' + EXE),
+    path.join(__dirname, '..', 'vendor', 'whisper', 'whisper-cli' + EXE),
+    // התקנה דרך Homebrew (מק)
+    '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli',
+    '/opt/homebrew/bin/whisper-cpp', '/usr/local/bin/whisper-cpp',
+  ].filter(Boolean);
+  for (const p of cands) if (fs.existsSync(p)) return p;
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
     for (const n of ['whisper-cli', 'whisper-cpp']) {
-      const p = path.join(dir, n);
+      const p = path.join(dir, n + EXE);
       if (fs.existsSync(p)) return p;
     }
   }
@@ -69,13 +74,19 @@ async function transcribe(video, { start = 0, end = null, onProgress } = {}) {
   if (!bin) throw new Error('כלי התמלול לא מותקן. הרץ שוב את "התקנה.command" (הוא מתקין את whisper-cpp).');
   const model = await ensureModel((p) => onProgress?.({ stage: 'download', p }));
 
-  const base = path.join(os.tmpdir(), `cr-wh-${Date.now()}`);
+  // ב-Windows כלי התמלול לא פותח נתיבים עם עברית (למשל C:\\Users\\דנה) – לכן מריצים מתוך תיקיית המודל
+  // ומעבירים לו רק שמות קבצים קצרים באנגלית
+  const win = process.platform === 'win32';
+  const work = win ? path.dirname(model) : os.tmpdir();
+  const name = `cr-wh-${Date.now()}`;
+  const base = path.join(work, name);
   const wav = base + '.wav';
   const args = ['-ss', String(start), ...(end ? ['-t', String(end - start)] : []), '-i', video, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav];
   await ff.run(args);
   try {
     await new Promise((resolve, reject) => {
-      const p = spawn(bin, ['-m', model, '-f', wav, '-l', 'he', '-oj', '-of', base, '-ml', '1', '-sow', '-pp', '-t', String(Math.max(2, os.cpus().length - 2))]);
+      const rel = (p) => (win ? path.basename(p) : p);
+      const p = spawn(bin, ['-m', rel(model), '-f', rel(wav), '-l', 'he', '-oj', '-of', win ? name : base, '-ml', '1', '-sow', '-pp', '-t', String(Math.max(2, os.cpus().length - 2))], { cwd: work });
       let err = '';
       const onData = (d) => {
         const s = d.toString();

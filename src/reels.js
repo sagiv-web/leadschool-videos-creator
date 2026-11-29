@@ -253,7 +253,7 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
     g.push(`[base]${barTrack}[bt]`);
     g.push(`[bt][barsrc]${barOverlay(total)}[base2]`);
   }
-  g.push(`[${bar ? 'base2' : 'base'}]ass=filename='${ass}':fontsdir='${FONTS}',format=yuv420p[v]`);
+  g.push(`[${bar ? 'base2' : 'base'}]ass=filename='${ff.fp(ass)}':fontsdir='${ff.fp(FONTS)}',format=yuv420p[v]`);
   const fx = await audio.chain(screen, expr, { I: -14, TP: -1.5, LRA: 7 });
   g.push(`[0:a]aselect='${expr}',asetpts=N/SR/TB${cutFades(ranges)},${fx},afade=t=in:d=0.05,pan=stereo|c0=c0|c1=c0[a]`);
   const script = path.join(tmp, 'graph.txt');

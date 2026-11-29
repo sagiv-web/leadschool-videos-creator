@@ -10,6 +10,16 @@ let elapsed = 0, lastTick = 0, timerHandle = null;
 let countdownCancel = null;
 
 // ---------- אתחול ----------
+// ב-Windows: Ctrl במקום ⌘ בכיתובי הקיצורים
+if (!/Mac/.test(navigator.platform)) {
+  document.querySelectorAll('kbd').forEach((k) => { k.textContent = k.textContent.replace('⌘', 'Ctrl+').replace('⇧', 'Shift+'); });
+  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace('⌘⇧', 'Ctrl+Shift+'); });
+}
+api.onUpdateStatus(({ version, p, error }) => {
+  const el = $('updating');
+  el.hidden = false;
+  el.textContent = error ? '⚠️ העדכון נכשל – ננסה שוב בפעם הבאה' : `⬇️ מוריד גרסה חדשה (${version})… ${Math.round((p || 0) * 100)}% – התוכנה תיפתח מחדש לבד`;
+});
 init();
 async function init() {
   api.appInfo().then((i) => { $('ver').textContent = 'v' + i.version; if (i.updated) { $('updated').hidden = false; setTimeout(() => ($('updated').hidden = true), 6000); } });
@@ -26,6 +36,22 @@ async function init() {
   $('mirrorOn').checked = settings.mirror !== false;
   $('countdownSel').value = String(settings.countdown || 3);
 
+  // פתיחה ראשונה: שואלים את שם המשתמש (לכתוביות ולשמות הקבצים)
+  if (!settings.onboarded && !settings.speaker) {
+    $('welcome').classList.add('show');
+    $('wName').focus();
+    await new Promise((resolve) => {
+      const done = () => {
+        const name = $('wName').value.trim();
+        settings.speaker = name; settings.onboarded = true;
+        api.setSettings({ speaker: name, onboarded: true });
+        $('welcome').classList.remove('show');
+        resolve();
+      };
+      $('wGo').onclick = done;
+      $('wName').onkeydown = (e) => { if (e.key === 'Enter') done(); };
+    });
+  }
   await api.permRequest();
   await checkPerms();
   await loadDevices();

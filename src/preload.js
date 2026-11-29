@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   recCancel: invoke('rec:cancel'),
   onRecProgress: on('rec:progress'),
   onShortcut: on('shortcut'),
+  onUpdateStatus: on('update:status'),
 
   openEditorDialog: invoke('editor:open-dialog'),
   editorLoad: invoke('editor:load'),
