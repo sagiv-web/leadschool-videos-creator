@@ -9,8 +9,8 @@ const { spawn, execFile } = require('child_process');
 const REPO = 'sagiv-web/leadschool-videos-creator-download';
 
 const assetName = () => (process.platform === 'darwin'
-  ? `LeadschoolVideosCreator-mac-${process.arch}.zip`
-  : `LeadschoolVideosCreator-win-${process.arch}.zip`);
+  ? `SagivRothVideoCreator-mac-${process.arch}.zip`
+  : `SagivRothVideoCreator-win-${process.arch}.zip`);
 
 const newer = (a, b) => {
   const pa = a.replace(/^v/, '').split('.').map(Number), pb = b.replace(/^v/, '').split('.').map(Number);
@@ -32,7 +32,7 @@ const enabled = () => app.isPackaged && !!installTarget() && process.platform !=
 
 async function check() {
   if (!enabled()) return null;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'User-Agent': 'LeadschoolVideosCreator', Accept: 'application/vnd.github+json' } });
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'User-Agent': 'SagivRothVideoCreator', Accept: 'application/vnd.github+json' } });
   if (!res.ok) return null;
   const rel = await res.json();
   if (!rel.tag_name || !newer(rel.tag_name, app.getVersion())) return null;
@@ -41,7 +41,7 @@ async function check() {
 }
 
 async function download(url, dest, onProgress) {
-  const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'LeadschoolVideosCreator' } });
+  const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'SagivRothVideoCreator' } });
   if (!res.ok || !res.body) throw new Error(`הורדת העדכון נכשלה (${res.status})`);
   const total = +res.headers.get('content-length') || 0;
   const out = fs.createWriteStream(dest);

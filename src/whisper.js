@@ -12,7 +12,20 @@ const MODELS = [
   { name: 'whisper large-v3-turbo', url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin' },
 ];
 const modelDir = () => path.join(app.getPath('userData'), 'models');
-const modelPath = () => path.join(modelDir(), 'ggml-he.bin');
+const modelPath = () => {
+  const p = path.join(modelDir(), 'ggml-he.bin');
+  if (!fs.existsSync(p)) {
+    // מודל שירד בגרסה עם שם קודם – מעבירים אותו במקום להוריד שוב
+    for (const oldName of ['Leadschool Videos Creator', 'Course Recorder']) {
+      const old = path.join(app.getPath('appData'), oldName, 'models', 'ggml-he.bin');
+      if (fs.existsSync(old)) {
+        try { fs.mkdirSync(modelDir(), { recursive: true }); fs.renameSync(old, p); } catch (_) { return old; }
+        break;
+      }
+    }
+  }
+  return p;
+};
 
 const EXE = process.platform === 'win32' ? '.exe' : '';
 function findBinary() {

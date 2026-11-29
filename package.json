@@ -1,7 +1,7 @@
 {
-  "name": "leadschool-videos-creator",
-  "productName": "Leadschool Videos Creator",
-  "version": "2.2.0",
+  "name": "sagiv-roth-video-creator",
+  "productName": "Sagiv Roth Video Creator",
+  "version": "2.3.0",
   "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
   "main": "src/main.js",
   "scripts": {
@@ -16,8 +16,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.leadschool.videoscreator",
-    "productName": "Leadschool Videos Creator",
+    "appId": "com.sagivroth.videocreator",
+    "productName": "Sagiv Roth Video Creator",
     "files": [
       "src/**/*",
       "package.json"

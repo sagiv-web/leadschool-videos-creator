@@ -1,10 +1,10 @@
-# Leadschool Videos Creator
+# Sagiv Roth Video Creator
 
 Personal macOS (Apple Silicon M1) Electron app for Sagiv (שגיב): records screen + webcam bubble + mic for his digital course, saves automatically, and edits automatically. Reply to him in Hebrew. Everything must stay **free and local** – he explicitly does not want paid APIs (no OpenAI/Claude API calls inside the app).
 
 ## How he gets updates
 - Code lives here; on his Mac it is cloned at `~/LeadschoolVideosCreator`.
-- `/Applications/Leadschool Videos Creator.app` is a tiny osacompile applet that runs `launch.sh`.
+- `/Applications/Sagiv Roth Video Creator.app` is a tiny osacompile applet that runs `launch.sh`.
 - `launch.sh` (runs from a temp copy of itself) → `git pull` → `npm install` if the lockfile changed → makes sure Electron/ffmpeg binaries exist → starts the bundled Electron binary **directly** (not `open -a`: an old Electron v8 is installed on his Mac and LaunchServices opened it instead).
 - So: push to `main` = he gets it on next app launch. Changes to `launch.sh` itself apply one launch later.
 - New npm (Homebrew node) **blocks install scripts**, so `electron` and `ffmpeg-static` postinstall never run. `launch.sh`/`התקנה.command` download Electron directly from GitHub releases and unzip with `ditto -xk` (keeps framework symlinks).
@@ -23,7 +23,7 @@ Personal macOS (Apple Silicon M1) Electron app for Sagiv (שגיב): records scr
 - Safe zones (IG/TikTok UI covers ~14% top, ~35% bottom, ~15% right): title MarginV 290, captions MarginV 720 (split: at the camera/screen seam), MarginL/R 90/150.
 - `audio.js` – voice chain: highpass, RNNoise (`src/models/sh.rnnn`), gate, EQ, de-esser, compressor, limiter, two-pass linear loudnorm (−14 LUFS reels, −16 course).
 - `zoom.js` – cursor-dwell detection (×1.8, smootherstep in/out, virtual camera that follows the cursor with a dead zone) + zoom graph. Recordings are kept at native resolution (≤3456 wide) so zooms stay sharp; the course export is scaled to ≤1920. Use scale(eval=frame)+**overlay** on a fixed canvas; `crop` does not follow mid-stream size changes (it zoomed to the top-left corner).
-- `whisper.js` – local Hebrew transcription with Homebrew `whisper-cli` + ivrit-ai ggml model in `~/Library/Application Support/Leadschool Videos Creator/models/ggml-he.bin`.
+- `whisper.js` – local Hebrew transcription with Homebrew `whisper-cli` + ivrit-ai ggml model in `~/Library/Application Support/Sagiv Roth Video Creator/models/ggml-he.bin`.
 - `ffmpeg.js` – ffmpeg helpers (h264_videotoolbox with libx264 fallback).
 
 ## Reel house style (from his sagiv-reels-edit skill)

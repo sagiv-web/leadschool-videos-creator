@@ -1,6 +1,6 @@
 #!/bin/bash
-# התקנה חד-פעמית של Leadschool Videos Creator עם עדכונים אוטומטיים מ-GitHub.
-# אחרי ההתקנה: פותחים את "Leadschool Videos Creator" מתיקיית Applications – והיא מתעדכנת לבד בכל פתיחה.
+# התקנה חד-פעמית של Sagiv Roth Video Creator עם עדכונים אוטומטיים מ-GitHub.
+# אחרי ההתקנה: פותחים את "Sagiv Roth Video Creator" מתיקיית Applications – והיא מתעדכנת לבד בכל פתיחה.
 set -e
 REPO="sagiv-web/leadschool-videos-creator"
 DEST="$HOME/LeadschoolVideosCreator"
@@ -15,7 +15,7 @@ fetch_electron() {
     printf "Electron.app/Contents/MacOS/Electron" > "$E/path.txt"
   rm -f /tmp/cr-electron.zip
 }
-echo "🎬 התקנת Leadschool Videos Creator"
+echo "🎬 התקנת Sagiv Roth Video Creator"
 echo
 
 # 1. Homebrew
@@ -57,11 +57,12 @@ shasum package-lock.json | cut -d' ' -f1 > .lock-hash
 chmod +x launch.sh
 
 # 5. מודל עברית לתמלול (פעם אחת, ~1.6GB)
-MODEL_DIR="$HOME/Library/Application Support/Leadschool Videos Creator/models"
-OLD_MODEL="$HOME/Library/Application Support/Course Recorder/models/ggml-he.bin"
+MODEL_DIR="$HOME/Library/Application Support/Sagiv Roth Video Creator/models"
+OLD_MODEL="$HOME/Library/Application Support/Leadschool Videos Creator/models/ggml-he.bin"
+[ -f "$OLD_MODEL" ] || OLD_MODEL="$HOME/Library/Application Support/Course Recorder/models/ggml-he.bin"
 MODEL="$MODEL_DIR/ggml-he.bin"
 mkdir -p "$MODEL_DIR"
-# מודל שכבר ירד בגרסה הקודמת (Course Recorder) – מעבירים במקום להוריד שוב
+# מודל שכבר ירד בגרסה עם שם קודם – מעבירים במקום להוריד שוב
 if [ ! -f "$MODEL" ] && [ -f "$OLD_MODEL" ]; then mv "$OLD_MODEL" "$MODEL"; fi
 if [ ! -f "$MODEL" ]; then
   echo "⬇️  מוריד מודל עברית (~1.6GB – כמה דקות)..."
@@ -72,8 +73,8 @@ if [ ! -f "$MODEL" ]; then
 fi
 
 # 6. קיצור ב-Applications (מחליף את הגרסה הישנה שנבנתה בהתקנות הקודמות)
-APP="/Applications/Leadschool Videos Creator.app"
-rm -rf "$APP" "/Applications/Course Recorder.app"
+APP="/Applications/Sagiv Roth Video Creator.app"
+rm -rf "$APP" "/Applications/Leadschool Videos Creator.app" "/Applications/Course Recorder.app"
 cat > /tmp/cr-launcher.applescript <<EOF
 do shell script "/bin/bash '$DEST/launch.sh' > /dev/null 2>&1 &"
 EOF
@@ -81,6 +82,6 @@ osacompile -o "$APP" /tmp/cr-launcher.applescript
 rm -f /tmp/cr-launcher.applescript
 
 echo
-echo "✅ מוכן! מעכשיו פותחים את Leadschool Videos Creator מתיקיית Applications (או מ-Spotlight)."
+echo "✅ מוכן! מעכשיו פותחים את Sagiv Roth Video Creator מתיקיית Applications (או מ-Spotlight)."
 echo "   התוכנה בודקת עדכונים בכל פתיחה ומתעדכנת לבד."
 open "$APP"

@@ -68,20 +68,20 @@ jobs:
         run: |
           APP=$(find dist -maxdepth 2 -name "*.app" | head -1)
           codesign --force --deep --sign - "$APP"
-          ditto -c -k --keepParent "$APP" "LeadschoolVideosCreator-mac-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent "$APP" "SagivRothVideoCreator-mac-${{ matrix.arch }}.zip"
           ls -la *.zip
 
       - name: package (windows)
         if: matrix.platform == 'win'
         shell: pwsh
         run: |
-          Compress-Archive -Path dist/win-unpacked/* -DestinationPath LeadschoolVideosCreator-win-x64.zip
+          Compress-Archive -Path dist/win-unpacked/* -DestinationPath SagivRothVideoCreator-win-x64.zip
           Get-ChildItem *.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LeadschoolVideosCreator-${{ matrix.platform }}-${{ matrix.arch }}
-          path: LeadschoolVideosCreator-*.zip
+          name: SagivRothVideoCreator-${{ matrix.platform }}-${{ matrix.arch }}
+          path: SagivRothVideoCreator-*.zip
           retention-days: 14
 
   # מפרסם את הגרסה במאגר ההורדות הציבורי (התלמידים מורידים ומתעדכנים משם)
@@ -106,7 +106,7 @@ jobs:
           repository: sagiv-web/leadschool-videos-creator-download
           token: ${{ secrets.DOWNLOAD_REPO_TOKEN }}
           tag_name: ${{ steps.v.outputs.tag }}
-          name: Leadschool Videos Creator ${{ steps.v.outputs.tag }}
-          body: "גרסה חדשה של Leadschool Videos Creator. התוכנה מתעדכנת לבד – אין צורך להוריד ידנית."
+          name: Sagiv Roth Video Creator ${{ steps.v.outputs.tag }}
+          body: "גרסה חדשה של Sagiv Roth Video Creator. התוכנה מתעדכנת לבד – אין צורך להוריד ידנית."
           make_latest: true
           files: out/*/*.zip

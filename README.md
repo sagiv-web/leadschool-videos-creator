@@ -1,14 +1,14 @@
-# 🎬 Leadschool Videos Creator
+# 🎬 Sagiv Roth Video Creator
 
 תוכנה למק להקלטת שיעורים לקורס דיגיטלי: מסך + מצלמה בבועה + מיקרופון → נשמר אוטומטית → נפתח לעריכה.
 
 ## התקנה (פעם אחת)
 1. לחץ קליק ימני על **`התקנה.command`** ← **פתח**.
 2. הסקריפט מתקין את הכלים (Homebrew, Node.js, GitHub, whisper-cpp). הוא יבקש את סיסמת המחשב, ויבקש להתחבר ל-GitHub בדפדפן.
-3. בסוף נוצר **Leadschool Videos Creator** בתיקיית Applications.
+3. בסוף נוצר **Sagiv Roth Video Creator** בתיקיית Applications.
 
 ## עדכונים אוטומטיים
-פותחים את **Leadschool Videos Creator** מ-Applications, והוא בודק בכל פתיחה אם יש גרסה חדשה ומתעדכן לבד. כשיש עדכון, מופיעה הודעה "✨ התוכנה עודכנה".
+פותחים את **Sagiv Roth Video Creator** מ-Applications, והוא בודק בכל פתיחה אם יש גרסה חדשה ומתעדכן לבד. כשיש עדכון, מופיעה הודעה "✨ התוכנה עודכנה".
 אין צורך למחוק או להתקין מחדש, וההרשאות נשמרות.
 (הקוד נמצא ב-`~/LeadschoolVideosCreator`. במסך ההרשאות של מק התוכנה מופיעה בשם **Electron**.)
 

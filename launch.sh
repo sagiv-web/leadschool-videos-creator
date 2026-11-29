@@ -1,6 +1,6 @@
 #!/bin/bash
-# מפעיל את Leadschool Videos Creator: מתעדכן אוטומטית מ-GitHub ואז פותח את התוכנה.
-# נקרא מהקיצור "Leadschool Videos Creator" בתיקיית Applications.
+# מפעיל את Sagiv Roth Video Creator: מתעדכן אוטומטית מ-GitHub ואז פותח את התוכנה.
+# נקרא מהקיצור "Sagiv Roth Video Creator" בתיקיית Applications.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 # רץ מעותק זמני: git pull עלול לשנות את הקובץ הזה באמצע הריצה
 if [ -z "$CR_LAUNCH_COPY" ]; then
@@ -59,3 +59,12 @@ fi
 nohup "$ELECTRON_BIN" "$DIR" >>"$LOG" 2>&1 &
 sleep 5
 echo "running after: $(pgrep -f "$ELECTRON_BIN" | tr '\n' ' ')"
+
+# 4. שינוי שם הקיצור ב-Applications (פעם אחת, אחרי שהתוכנה קיבלה שם חדש)
+OLD_APPLET="/Applications/Leadschool Videos Creator.app"
+NEW_APPLET="/Applications/Sagiv Roth Video Creator.app"
+if [ -d "$OLD_APPLET" ] && [ ! -d "$NEW_APPLET" ]; then
+  printf 'do shell script "/bin/bash \x27%s/launch.sh\x27 > /dev/null 2>&1 &"\n' "$DIR" > /tmp/cr-applet.applescript
+  osacompile -o "$NEW_APPLET" /tmp/cr-applet.applescript && rm -rf "$OLD_APPLET" && echo "renamed shortcut"
+  rm -f /tmp/cr-applet.applescript
+fi
