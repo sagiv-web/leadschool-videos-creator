@@ -388,11 +388,12 @@ $('makeReel').onclick = () => {
   // עריכה ידנית: הרילס נבנה בדיוק לפי החיתוכים שלך (אנכי, כותרת, כתוביות, זומים) – בלי חיתוכים אוטומטיים
   $('mTightRow').hidden = false;
   $('mTight').checked = !manualCtx;
+  $('mCapsOn').checked = !manualCtx?.raw; // רילס לא ערוך – בלי כתוביות כברירת מחדל
   modalGo = async () => {
     clearTimeout(saveTimer);
     await api.editorSave({ segs, settings: uiSettings() }); // הרילס מתחשב בחיתוכים שלך
     const title = [$('mT1').value.trim(), $('mT2').value.trim()];
-    if (!(await api.reelCreate({ window: win, title, layout: $('mLayout').dataset.v, exact: !$('mTight').checked }))) alert('תהליך אחר עדיין רץ – חכה שיסתיים');
+    if (!(await api.reelCreate({ window: win, title, layout: $('mLayout').dataset.v, exact: !$('mTight').checked, captions: $('mCapsOn').checked }))) alert('תהליך אחר עדיין רץ – חכה שיסתיים');
   };
 };
 

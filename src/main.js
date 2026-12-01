@@ -294,7 +294,7 @@ ipcMain.handle('rec:stop', async (e, { seconds, recInfo } = {}) => {
   if (mode === 'reel' && settings.reelRaw) {
     // "לשמור מיד כרילס לא ערוך": בונים את הרילס מכל ההקלטה, בדיוק כמו שצולמה (בלי חיתוך שקטים/"אממ")
     openEditor({ dir, video: out, pending: { mode, title, layout, raw: true } });
-    pipeline.reelFromEditor({ dir, video: out, window: null, title, layout, exact: true, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
+    pipeline.reelFromEditor({ dir, video: out, window: null, title, layout, exact: true, raw: true, captions: !!settings.reelRawCaps, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
   } else openEditor({ dir, video: out, pending: { mode, title, layout } });
   return dir;
 });
@@ -402,10 +402,10 @@ ipcMain.handle('auto:get', (e) => {
   try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (_) {}
   return { ...st, meta, hasCamera: fs.existsSync(path.join(dir, 'camera.mp4')) };
 });
-ipcMain.handle('reel:create', (e, { window, title, layout, exact }) => {
+ipcMain.handle('reel:create', (e, { window, title, layout, exact, captions }) => {
   const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
   if (pipeline.getStatus(video)?.running) return false;
-  pipeline.reelFromEditor({ dir, video, window, title, layout, exact, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
+  pipeline.reelFromEditor({ dir, video, window, title, layout, exact, captions, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
   return true;
 });
 ipcMain.handle('reel:read', (_e, jsonPath) => pipeline.readReel(jsonPath));
