@@ -248,12 +248,13 @@ async function run({ dir, video, mode, layout, title, speaker, notify, opts = in
 }
 
 // רילס מקטע שסומן בעורך (או מכל הסרטון)
-async function reelFromEditor({ dir, video, window, title, layout, speaker, notify }) {
+async function reelFromEditor({ dir, video, window, title, layout, exact = false, speaker, notify }) {
   const D = await ff.duration(video);
   const kept = keptFromProject(dir, video, D);
   let ranges = window ? reels.clipRanges(kept, window[0], window[1]) : kept;
   const s = newStatus(video, [['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'בניית הרילס']], notify);
-  ranges = await tighten(video, ranges); // חיתוכים צפופים בסגנון רילס
+  // exact = עריכה ידנית: שומרים בדיוק את החיתוכים של המשתמש (בלי שקטים ובלי "אממ" אוטומטיים)
+  if (!exact) ranges = await tighten(video, ranges); // חיתוכים צפופים בסגנון רילס
   if (!ranges.length) { s.fail('reel', new Error('הקטע שסימנת ריק (כולו מסומן למחיקה)')); s.finish(); return; }
   let words = null;
   try {
@@ -261,7 +262,7 @@ async function reelFromEditor({ dir, video, window, title, layout, speaker, noti
     if (!window && fs.existsSync(cache)) { words = JSON.parse(fs.readFileSync(cache, 'utf8')); s.done('transcribe', 'נטען תמלול קיים'); }
     else words = await transcribeStep(s, video, window || [0, D]);
   } catch (e) { s.fail('transcribe', e); }
-  try { await buildReel({ s, id: 'reel', dir, video, ranges, words, title, layout, speaker }); } catch (e) { s.fail('reel', e); }
+  try { await buildReel({ s, id: 'reel', dir, video, ranges, words, title, layout, speaker, opts: exact ? { ...instructions.DEFAULTS, fillers: false } : instructions.DEFAULTS }); } catch (e) { s.fail('reel', e); }
   s.finish();
 }
 

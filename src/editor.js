@@ -371,6 +371,7 @@ function showModal({ title, go, t1 = '', t2 = '', layout = 'split', captions = n
   setLayoutSeg(autoState?.hasCamera ? layout : 'screen');
   $('mCapsRow').hidden = !captions;
   $('mFxRow').hidden = true;
+  $('mTightRow').hidden = true;
   $('mCaps').innerHTML = (captions || []).map((c, i) => `<div class="cap"><span>${fmt(c.s)}</span><input type="text" data-i="${i}" value="${esc(c.text)}"></div>`).join('');
   $('modal').classList.add('show');
   $('mT1').focus();
@@ -381,13 +382,17 @@ $('makeReel').onclick = () => {
   const len = win ? kept().reduce((a, [s, e]) => a + Math.max(0, Math.min(e, win[1]) - Math.max(s, win[0])), 0) : null;
   showModal({
     title: win ? `רילס מהקטע המסומן (${fmt(len, false)} אחרי חיתוך)` : 'רילס מכל הסרטון',
-    go: '📱 בנה רילס', layout: autoState?.meta?.layout || 'split',
+    go: '📱 בנה רילס', layout: manualCtx?.layout || autoState?.meta?.layout || 'split',
+    t1: reelTitle[0] || '', t2: reelTitle[1] || '',
   });
+  // עריכה ידנית: הרילס נבנה בדיוק לפי החיתוכים שלך (אנכי, כותרת, כתוביות, זומים) – בלי חיתוכים אוטומטיים
+  $('mTightRow').hidden = false;
+  $('mTight').checked = !manualCtx;
   modalGo = async () => {
     clearTimeout(saveTimer);
     await api.editorSave({ segs, settings: uiSettings() }); // הרילס מתחשב בחיתוכים שלך
     const title = [$('mT1').value.trim(), $('mT2').value.trim()];
-    if (!(await api.reelCreate({ window: win, title, layout: $('mLayout').dataset.v }))) alert('תהליך אחר עדיין רץ – חכה שיסתיים');
+    if (!(await api.reelCreate({ window: win, title, layout: $('mLayout').dataset.v, exact: !$('mTight').checked }))) alert('תהליך אחר עדיין רץ – חכה שיסתיים');
   };
 };
 
@@ -395,6 +400,7 @@ async function openReelEditor(jsonPath) {
   const r = await api.reelRead(jsonPath);
   showModal({ title: '✏️ כתוביות וכותרת', go: '🔄 בנה מחדש', t1: r.title?.[0] || '', t2: r.title?.[1] || '', layout: r.layout, captions: r.captions });
   $('mFxRow').hidden = false;
+  $('mTightRow').hidden = true;
   $('mPunch').checked = r.punch !== false;
   $('mBar').checked = r.bar !== false;
   modalGo = async () => {
@@ -455,6 +461,18 @@ async function showUnderstood() {
 }
 $('inText').addEventListener('input', () => { clearTimeout(parseTimer); parseTimer = setTimeout(showUnderstood, 250); });
 $('inText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('inGo').click(); });
+// "אערוך בעצמי": בלי עריכה אוטומטית. בשיעור – חותכים ומייצאים כרגיל; ברילס – חותכים ואז "בנה רילס מהעריכה שלי"
+let manualCtx = null, reelTitle = [];
+$('inManual').onclick = () => {
+  manualCtx = instrCtx;
+  $('instr').classList.remove('show');
+  $('autoSteps').innerHTML = '<div class="small muted">✂️ עריכה ידנית – התוכנה לא חתכה כלום.</div>';
+  if (manualCtx.mode === 'reel') {
+    reelTitle = String(manualCtx.title || '').split('\n');
+    $('makeReel').textContent = '📱 בנה רילס מהעריכה שלי';
+    $('makeReelHint').textContent = 'חתוך בעצמך על ציר הזמן, ואז לחץ. הרילס ייבנה בדיוק לפי החיתוכים שלך: אנכי, כותרת, כתוביות וזומים.';
+  }
+};
 $('inDefault').onclick = () => { $('inText').value = ''; $('inGo').click(); };
 $('inGo').onclick = async () => {
   const ctx = instrCtx;

@@ -77,7 +77,7 @@
       <div id="autoSteps"></div>
       <div id="autoOutputs" class="field"></div>
       <button id="makeReel" class="primary">📱 צור רילס מהקטע המסומן</button>
-      <div class="small muted">גרור על ציר הזמן לסימון קטע (20–60 שנ׳). בלי סימון – כל הסרטון.</div>
+      <div class="small muted" id="makeReelHint">גרור על ציר הזמן לסימון קטע (20–60 שנ׳). בלי סימון – כל הסרטון.</div>
     </div>
     <div class="card field">
       <h2>✨ ניקוי אוטומטי של שקטים</h2>
@@ -168,13 +168,14 @@
 
 <div id="instr"><div class="mbox">
   <h1 id="inTitle">✨ איך לערוך?</h1>
-  <div class="small muted">כתוב במילים שלך מה אתה רוצה – או לחץ על הכפתורים. אפשר גם להשאיר ריק ולערוך כרגיל.</div>
+  <div class="small muted">רוצה שהתוכנה תערוך בשבילך? כתוב במילים שלך מה אתה רוצה, או לחץ על הכפתורים. מעדיף לחתוך לבד? לחץ "אערוך בעצמי".</div>
   <textarea id="inText" rows="3" placeholder="לדוגמה: חיתוכים מהירים, הדגשה בכחול, בלי פס התקדמות"></textarea>
   <div id="inChips" class="chips"></div>
   <div id="inUnderstood" class="understood"></div>
   <div class="row">
+    <button id="inManual" class="ghost">✂️ אערוך בעצמי</button>
     <button id="inDefault" class="ghost">ערוך כרגיל</button>
-    <button id="inGo" class="primary" style="flex:1">✨ התחל עריכה</button>
+    <button id="inGo" class="primary" style="flex:1">✨ התחל עריכה אוטומטית</button>
   </div>
 </div></div>
 
@@ -193,6 +194,7 @@
     <label class="chk small"><input type="checkbox" id="mPunch" checked> 🔍 זומים קופצניים</label>
     <label class="chk small"><input type="checkbox" id="mBar" checked> ▬ פס התקדמות</label>
   </div>
+  <label class="chk small" id="mTightRow"><input type="checkbox" id="mTight"> ⚡ לחתוך גם שקטים אוטומטית (בלי סימון – בדיוק לפי החיתוכים שלך)</label>
   <div class="field" id="mCapsRow">
     <label class="small">כתוביות <span class="muted">(תקן מילים, מחק שורה = רוקן אותה)</span></label>
     <div id="mCaps"></div>

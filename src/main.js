@@ -398,10 +398,10 @@ ipcMain.handle('auto:get', (e) => {
   try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (_) {}
   return { ...st, meta, hasCamera: fs.existsSync(path.join(dir, 'camera.mp4')) };
 });
-ipcMain.handle('reel:create', (e, { window, title, layout }) => {
+ipcMain.handle('reel:create', (e, { window, title, layout, exact }) => {
   const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
   if (pipeline.getStatus(video)?.running) return false;
-  pipeline.reelFromEditor({ dir, video, window, title, layout, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
+  pipeline.reelFromEditor({ dir, video, window, title, layout, exact, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
   return true;
 });
 ipcMain.handle('reel:read', (_e, jsonPath) => pipeline.readReel(jsonPath));
