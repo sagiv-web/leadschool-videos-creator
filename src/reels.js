@@ -146,7 +146,8 @@ function buildAss({ captions, title, duration, layout, style = {} }) {
     '', '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
-  const t = (title || []).map((x) => assText(x || '').trim()).filter(Boolean);
+  // כותרת ריקה לא נכתבת בכלל: RLM לבדו (לא נחשב רווח ל-trim) צייר קופסה שחורה צרה – "קו שחור" למעלה
+  const t = (title || []).map((x) => String(x || '').replace(/[{}\\\u200e\u200f]/g, '').trim()).filter(Boolean).map(assText);
   if (t.length) lines.push(`Dialogue: 1,${assTime(0)},${assTime(duration)},Title,,0,0,0,,${t.join('\\N')}`);
   const POP = '{\\fscx85\\fscy85\\t(0,80,\\fscx100\\fscy100)}';
   const clean = (x) => x.replace(/[{}\\]/g, '');
