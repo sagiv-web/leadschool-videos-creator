@@ -463,16 +463,19 @@ $('inText').addEventListener('input', () => { clearTimeout(parseTimer); parseTim
 $('inText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('inGo').click(); });
 // "אערוך בעצמי": בלי עריכה אוטומטית. בשיעור – חותכים ומייצאים כרגיל; ברילס – חותכים ואז "בנה רילס מהעריכה שלי"
 let manualCtx = null, reelTitle = [];
-$('inManual').onclick = () => {
-  manualCtx = instrCtx;
+function enterManual(ctx) {
+  manualCtx = ctx;
   $('instr').classList.remove('show');
-  $('autoSteps').innerHTML = '<div class="small muted">✂️ עריכה ידנית – התוכנה לא חתכה כלום.</div>';
+  if (!ctx.raw) $('autoSteps').innerHTML = '<div class="small muted">✂️ עריכה ידנית – התוכנה לא חתכה כלום.</div>';
   if (manualCtx.mode === 'reel') {
     reelTitle = String(manualCtx.title || '').split('\n');
     $('makeReel').textContent = '📱 בנה רילס מהעריכה שלי';
-    $('makeReelHint').textContent = 'חתוך בעצמך על ציר הזמן, ואז לחץ. הרילס ייבנה בדיוק לפי החיתוכים שלך: אנכי, כותרת, כתוביות וזומים.';
+    $('makeReelHint').textContent = ctx.raw
+      ? 'הרילס הלא ערוך נשמר אוטומטית. רוצה לחתוך? חתוך על ציר הזמן ולחץ – ייבנה רילס חדש לפי החיתוכים שלך.'
+      : 'חתוך בעצמך על ציר הזמן, ואז לחץ. הרילס ייבנה בדיוק לפי החיתוכים שלך: אנכי, כותרת, כתוביות וזומים.';
   }
-};
+}
+$('inManual').onclick = () => enterManual(instrCtx);
 $('inDefault').onclick = () => { $('inText').value = ''; $('inGo').click(); };
 $('inGo').onclick = async () => {
   const ctx = instrCtx;
@@ -509,6 +512,7 @@ if (!/Mac/.test(navigator.platform)) document.querySelectorAll('kbd').forEach((k
     if (p.hdr) $('expNote').textContent = '⚠️ הסרטון צולם ב-HDR – הצבעים עלולים לצאת דהויים. מומלץ לכבות HDR באייפון: הגדרות ← מצלמה ← הקלטת וידאו ← וידאו HDR.';
   });
   if (data.ask) openAskEd(data.name);
+  else if (data.pending?.raw) enterManual(data.pending); // רילס לא ערוך – כבר נבנה ברקע, בלי לשאול
   else if (data.pending) openInstr(data.pending);
   api.editorZooms().then((z) => {
     zooms = z || [];

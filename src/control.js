@@ -29,6 +29,7 @@ async function init() {
   setSeg('size', String(settings.bubbleSize));
   setSeg('shape', settings.bubbleShape);
   setSeg('layout', settings.reelLayout);
+  $('reelRaw').checked = !!settings.reelRaw; $('reelAutoNote').hidden = !!settings.reelRaw;
   setSeg('captureMain', settings.capture || 'screen');
   $('screenPick').hidden = settings.capture === 'camera';
   $('camOnlyNote').hidden = settings.capture !== 'camera';
@@ -338,6 +339,8 @@ $('askGo').onclick = async () => {
   if (state === 'idle') { camSession = false; updatePreview(); } // ההקלטה בוטלה/נכשלה – חוזרים לבועה
 };
 $('ask').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('askGo').disabled) $('askGo').click(); if (e.key === 'Escape') $('askCancel').click(); });
+// רילס לא ערוך: מיד בסיום ההקלטה נבנה קובץ רילס (אנכי, כותרת, כתוביות) בלי שום חיתוך – אחר כך אפשר לחתוך ולבנות מחדש
+$('reelRaw').onchange = () => { settings.reelRaw = $('reelRaw').checked; $('reelAutoNote').hidden = settings.reelRaw; api.setSettings({ reelRaw: settings.reelRaw }); };
 $('layout').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { settings.reelLayout = v; setSeg('layout', v); api.setSettings({ reelLayout: v }); } };
 
 // ---------- אירועי UI ----------

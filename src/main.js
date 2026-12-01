@@ -291,7 +291,11 @@ ipcMain.handle('rec:stop', async (e, { seconds, recInfo } = {}) => {
   }
   // העורך נפתח ושואל איך לערוך – העריכה האוטומטית מתחילה אחרי התשובה
   send('done', 1);
-  openEditor({ dir, video: out, pending: { mode, title, layout } });
+  if (mode === 'reel' && settings.reelRaw) {
+    // "לשמור מיד כרילס לא ערוך": בונים את הרילס מכל ההקלטה, בדיוק כמו שצולמה (בלי חיתוך שקטים/"אממ")
+    openEditor({ dir, video: out, pending: { mode, title, layout, raw: true } });
+    pipeline.reelFromEditor({ dir, video: out, window: null, title, layout, exact: true, speaker: settings.speaker, notify: notifyEditors }).catch((err) => console.error(err));
+  } else openEditor({ dir, video: out, pending: { mode, title, layout } });
   return dir;
 });
 
