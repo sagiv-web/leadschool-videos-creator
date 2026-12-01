@@ -103,7 +103,7 @@ jobs:
         if: steps.tok.outputs.ok == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: sagiv-web/leadschool-videos-creator-download
+          repository: sagiv-web/sagiv-roth-video-creator-download
           token: ${{ secrets.DOWNLOAD_REPO_TOKEN }}
           tag_name: ${{ steps.v.outputs.tag }}
           name: Sagiv Roth Video Creator ${{ steps.v.outputs.tag }}

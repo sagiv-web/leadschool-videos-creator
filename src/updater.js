@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 
-const REPO = 'sagiv-web/leadschool-videos-creator-download';
+const REPO = 'sagiv-web/sagiv-roth-video-creator-download';
 
 const assetName = () => (process.platform === 'darwin'
   ? `SagivRothVideoCreator-mac-${process.arch}.zip`

@@ -2,7 +2,7 @@
 # התקנה חד-פעמית של Sagiv Roth Video Creator עם עדכונים אוטומטיים מ-GitHub.
 # אחרי ההתקנה: פותחים את "Sagiv Roth Video Creator" מתיקיית Applications – והיא מתעדכנת לבד בכל פתיחה.
 set -e
-REPO="sagiv-web/leadschool-videos-creator"
+REPO="sagiv-web/sagiv-roth-video-creator"
 DEST="$HOME/LeadschoolVideosCreator"
 fetch_electron() {
   # מוריד את Electron ישירות מ-GitHub ופותח עם ditto (שומר על ה-symlinks של ה-Framework)
