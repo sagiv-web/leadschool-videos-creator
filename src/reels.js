@@ -130,13 +130,14 @@ const assText = (s) => RLM + s.replace(/[{}\\]/g, '').replace(/\n/g, ' ') + RLM;
 // "אזורים בטוחים" באינסטגרם/טיקטוק: ~14% למעלה, ~35% למטה ו-~15% מימין מכוסים בממשק.
 // לכן הכותרת יורדת מעט, הכתוביות עולות, ושוליים ימניים רחבים יותר.
 const HIGHLIGHT = '&H000AD6FF&'; // צהוב (#FFD60A, בפורמט BGR של ASS) למילה הנאמרת עכשיו
-const SPLIT_TOP = 880;           // גובה המצלמה בפריסת "אני + מסך"
-const SPLIT_SCREEN_Y = 900;      // איפה מתחיל המסך בפריסה הזו
+// פריסת "אני + מסך": המסך בשני השלישים העליונים, המצלמה בשליש התחתון
+const SPLIT_SCREEN_H = 1280;     // גובה אזור המסך (למעלה)
+const SPLIT_CAM_H = 1920 - SPLIT_SCREEN_H; // גובה המצלמה (למטה)
 
 function buildAss({ captions, title, duration, layout, style = {} }) {
   const size = { s: 88, m: 104, l: 124 }[style.size || 'm'] || 104;
   const hl = style.highlight === false ? null : (require('./instructions').ASS_COLORS[style.color] || HIGHLIGHT);
-  const subMargin = layout === 'split' ? 1920 - SPLIT_TOP + 10 : 720;
+  const subMargin = layout === 'split' ? SPLIT_CAM_H + 20 : 720; // ב"אני + מסך" – ממש מעל התפר, בתחתית המסך
   const lines = [
     '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
@@ -220,9 +221,66 @@ function cutFades(ranges) {
   return `,aformat=channel_layouts=mono,aeval=exprs='val(0)*${env}':channel_layout=mono`;
 }
 
+// ---------- מסך שעוקב אחרי העכבר (פריסת "אני + מסך") ----------
+// המסך ממלא 1080x1280, כלומר רואים רק חלק מרוחבו – ה"מצלמה" זזה אופקית אחרי העכבר עם אזור מת ותנועה רכה.
+// מחזיר ביטוי x(t) ל-overlay (על ציר הזמן של הרילס אחרי החיתוכים).
+function panExpr({ samples, ranges, SW, VW = 1080 }) {
+  const max = Math.max(0, SW - VW);
+  const center = (max / 2).toFixed(1);
+  if (!max) return '0';
+  if (!samples || samples.length < 5) return `-${center}`;
+  // זמן ברילס -> זמן במקור
+  const map = [];
+  let acc = 0;
+  for (const [s, e] of ranges) { map.push({ o: acc, s, e }); acc += e - s; }
+  const total = acc;
+  const srcT = (t) => { for (const m of map) if (t <= m.o + (m.e - m.s)) return m.s + Math.max(0, t - m.o); return ranges[ranges.length - 1][1]; };
+  let si = 0;
+  const cursorAt = (st) => { // ממוצע סביב הזמן (מחליק רעידות)
+    while (si > 0 && samples[si].t > st - 0.3) si--;
+    while (si < samples.length - 1 && samples[si].t < st - 0.3) si++;
+    let sum = 0, n = 0;
+    for (let k = si; k < samples.length && samples[k].t <= st + 0.3; k++) { sum += samples[k].x; n++; }
+    return n ? sum / n : null;
+  };
+  const STEP = 0.1;
+  let o = max / 2, sm = o, lastX = 0.5;
+  const pts = [];
+  for (let t = 0; t <= total + STEP; t += STEP) {
+    const x = cursorAt(srcT(t));
+    if (x != null) lastX = x;
+    const cx = lastX * SW;
+    if (cx < o + VW * 0.28) o = cx - VW * 0.28;      // אזור מת: זזים רק כשהעכבר מתקרב לקצה
+    if (cx > o + VW * 0.72) o = cx - VW * 0.72;
+    o = Math.min(max, Math.max(0, o));
+    sm += (o - sm) * 0.12;                             // תנועה רכה
+    pts.push([+t.toFixed(2), sm]);
+  }
+  // דילול: נקודה כל 0.5 שנ׳, ומשמיטים נקודות שעל אותו קו
+  const kf = pts.filter((_, i) => i % 5 === 0);
+  const keep = [kf[0]];
+  for (let i = 1; i < kf.length - 1; i++) {
+    const a = keep[keep.length - 1], b = kf[i], c = kf[i + 1];
+    const lin = a[1] + (c[1] - a[1]) * (b[0] - a[0]) / (c[0] - a[0]);
+    if (Math.abs(lin - b[1]) > 1.5) keep.push(b);
+  }
+  if (kf.length > 1) keep.push(kf[kf.length - 1]);
+  if (keep.length === 1) return `-${keep[0][1].toFixed(1)}`;
+  const terms = [];
+  for (let i = 0; i < keep.length - 1; i++) {
+    const [t0, v0] = keep[i], [t1, v1] = keep[i + 1];
+    const k = (v1 - v0) / (t1 - t0);
+    terms.push(`gte(t,${t0})*lt(t,${t1})*(${v0.toFixed(1)}+(t-${t0})*${k.toFixed(2)})`);
+  }
+  const [tl, vl] = keep[keep.length - 1];
+  terms.push(`gte(t,${tl})*${vl.toFixed(1)}`);
+  return `-(${terms.join('+')})`;
+}
+
 // ---------- רינדור ----------
-// layout: 'cam' (רק מצלמה), 'split' (מצלמה למעלה + מסך למטה), 'screen' (רק מסך / סרטון מהטלפון)
-async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true, style = {} }) {
+// layout: 'cam' (רק מצלמה), 'split' (מסך למעלה – שני שליש, מצלמה למטה – שליש), 'screen' (רק מסך / סרטון מהטלפון)
+// cursor: נתיב ל-cursor.json (אם יש) – המסך בפריסת split עוקב אחרי העכבר
+async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true, style = {}, cursor = null }) {
   if (!camera || !fs.existsSync(camera)) layout = 'screen';
   const total = ranges.reduce((a, [s, e]) => a + e - s, 0);
   const expr = ranges.map(([s, e]) => `between(t,${s.toFixed(3)},${e.toFixed(3)})`).join('+');
@@ -238,11 +296,17 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   if (layout === 'cam') {
     withPunch(g, `[1:v]${sel},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1`, segs, 1080, 1920, 'base');
   } else if (layout === 'split') {
-    withPunch(g, `[1:v]${sel},scale=1080:${SPLIT_TOP}:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:${SPLIT_TOP},setsar=1`, segs, 1080, SPLIT_TOP, 'top');
-    g.push(`[0:v]${sel},scale=1080:-2:flags=lanczos,setsar=1[scr]`);
+    const p = await ff.probe(screen);
+    const SW = Math.max(1080, Math.round((SPLIT_SCREEN_H * (p.w && p.h ? p.w / p.h : 16 / 9)) / 2) * 2);
+    let samples = null;
+    try { if (cursor && fs.existsSync(cursor)) samples = JSON.parse(fs.readFileSync(cursor, 'utf8')).samples; } catch (_) {}
+    const px = panExpr({ samples, ranges, SW });
+    fs.writeFileSync(path.join(tmp, 'pan.txt'), px);
+    g.push(`[0:v]${sel},scale=${SW}:${SPLIT_SCREEN_H}:flags=lanczos,setsar=1[scr]`);
+    withPunch(g, `[1:v]${sel},scale=1080:${SPLIT_CAM_H}:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:${SPLIT_CAM_H},setsar=1`, segs, 1080, SPLIT_CAM_H, 'bot');
     g.push(`color=c=black:s=1080x1920:r=30[bg]`);
-    g.push(`[bg][top]overlay=0:0:shortest=1[b1]`);
-    g.push(`[b1][scr]overlay=0:${SPLIT_SCREEN_Y}:shortest=1[base]`);
+    g.push(`[bg][scr]overlay=x='${px}':y=0:eval=frame:shortest=1[b1]`);
+    g.push(`[b1][bot]overlay=0:${SPLIT_SCREEN_H}:shortest=1[base]`);
   } else {
     g.push(`[0:v]${sel},split[a][b]`);
     g.push(`[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:5,eq=brightness=-0.12,setsar=1[bg]`);

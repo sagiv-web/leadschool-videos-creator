@@ -182,11 +182,12 @@ async function buildReel({ s, id, dir, video, ranges, words, title, layout, spea
   fs.mkdirSync(reelDir, { recursive: true });
   const name = sanitize(t.filter(Boolean).join(' ')) || `רילס ${new Date().toTimeString().slice(0, 5).replace(':', '.')}`;
   let out = path.join(reelDir, `${speaker ? speaker + ' - ' : ''}${name}${captions.length ? ' - כתוביות' : ''}.mp4`);
-  const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch, bar, style };
+  const cursor = fs.existsSync(path.join(dir, 'cursor.json')) ? path.join(dir, 'cursor.json') : null;
+  const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch, bar, style, cursor };
   const jsonPath = out.replace(/\.mp4$/, '.reel.json');
   fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
   s.start(id, 'מרנדר…');
-  await reels.renderReel({ screen: video, camera, ranges, captions, title: t, layout: proj.layout, out, punch, bar, style, onProgress: (p) => s.progress(id, p) });
+  await reels.renderReel({ screen: video, camera, ranges, captions, title: t, layout: proj.layout, out, punch, bar, style, cursor, onProgress: (p) => s.progress(id, p) });
   s.done(id);
   s.output({ kind: 'reel', path: out, json: jsonPath, title: t.filter(Boolean).join(' ') });
 }
@@ -202,7 +203,7 @@ async function rerenderReel({ jsonPath, title, captions, layout, punch, bar, not
   const s = newStatus(proj.video, [['reel', 'רינדור מחדש של הרילס']], notify);
   try {
     s.start('reel');
-    await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out: proj.out, punch: proj.punch !== false, bar: proj.bar !== false, style: proj.style || {}, onProgress: (p) => s.progress('reel', p) });
+    await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out: proj.out, punch: proj.punch !== false, bar: proj.bar !== false, style: proj.style || {}, cursor: proj.cursor || null, onProgress: (p) => s.progress('reel', p) });
     s.done('reel');
     s.output({ kind: 'reel', path: proj.out, json: jsonPath, title: proj.title.filter(Boolean).join(' ') });
   } catch (e) { s.fail('reel', e); }
