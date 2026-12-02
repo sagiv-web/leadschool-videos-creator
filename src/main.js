@@ -193,13 +193,15 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
 }
 
-ipcMain.handle('rec:start', async (_e, { title, camera, mode, layout, sourceId, source }) => {
+ipcMain.handle('rec:start', async (_e, { title, name: given, camera, mode, layout, sourceId, source }) => {
   const oneLine = (title || '').replace(/\s*\n\s*/g, ' ').trim();
-  const name = `${stamp()}${mode === 'reel' ? ' - רילס' : ''}${oneLine ? ' - ' + sanitize(oneLine) : ''}`;
+  // התיקייה נקראת בשם שנתת לפני ההקלטה (אם כבר קיימת – מוסיפים (2), (3)…)
+  let name = sanitize(given) || `${stamp()}${mode === 'reel' ? ' - רילס' : ''}${oneLine ? ' - ' + sanitize(oneLine) : ''}`;
+  if (sanitize(given)) for (let i = 2; fs.existsSync(path.join(settings.outputDir, name)); i++) name = `${sanitize(given)} (${i})`;
   const dir = path.join(settings.outputDir, name);
   fs.mkdirSync(dir, { recursive: true });
   session = {
-    dir, title: (title || '').trim(), mode: mode || 'course', layout: layout || 'split', source: source || 'screen', streams: {
+    dir, named: !!sanitize(given), title: (title || '').trim(), mode: mode || 'course', layout: layout || 'split', source: source || 'screen', streams: {
       screen: fs.createWriteStream(path.join(dir, 'raw-screen.webm')),
       ...(camera ? { camera: fs.createWriteStream(path.join(dir, 'raw-camera.webm')) } : {}),
     },
@@ -250,7 +252,7 @@ ipcMain.handle('rec:pause', (_e, paused) => {
 
 ipcMain.handle('rec:stop', async (e, { seconds, recInfo } = {}) => {
   if (!session) return null;
-  const { dir, streams, title, mode, layout, cursor, source } = session;
+  const { dir, streams, title, mode, layout, cursor, source, named } = session;
   stopCursor(cursor, dir);
   await Promise.all(Object.values(streams).map(closeStream));
   session = null;
@@ -258,7 +260,8 @@ ipcMain.handle('rec:stop', async (e, { seconds, recInfo } = {}) => {
   const send = (stage, p) => e.sender.send('rec:progress', { stage, p });
 
   const raw = path.join(dir, 'raw-screen.webm');
-  const out = path.join(dir, 'recording.mp4');
+  // הסרטון נקרא כמו התיקייה (השם שנתת לפני ההקלטה)
+  const out = path.join(dir, named ? `${path.basename(dir)}.mp4` : 'recording.mp4');
   // ל-webm שיוצא מ-MediaRecorder אין משך; נעריך לפי זמן ההקלטה מה-renderer
   const total = (await ff.duration(raw)) || seconds || 0;
   if (source === 'camera') {

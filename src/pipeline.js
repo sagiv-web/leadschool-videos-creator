@@ -180,7 +180,9 @@ async function buildReel({ s, id, dir, video, ranges, words, title, layout, spea
   const punch = opts.punch !== false, bar = opts.bar !== false;
   const reelDir = path.join(dir, 'reels');
   fs.mkdirSync(reelDir, { recursive: true });
-  const name = sanitize(t.filter(Boolean).join(' ')) || `רילס ${new Date().toTimeString().slice(0, 5).replace(':', '.')}`;
+  // בלי כותרת – הרילס נקרא בשם התיקייה (השם שנתת לפני ההקלטה)
+  const dirName = path.basename(dir).replace(/ - עריכה$/, '');
+  const name = sanitize(t.filter(Boolean).join(' ')) || (/^\d{4}-\d\d-\d\d \d\d\.\d\d/.test(dirName) ? `רילס ${new Date().toTimeString().slice(0, 5).replace(':', '.')}` : sanitize(dirName));
   let out = path.join(reelDir, `${speaker ? speaker + ' - ' : ''}${name}${captions.length ? ' - כתוביות' : ''}.mp4`);
   const cursor = fs.existsSync(path.join(dir, 'cursor.json')) ? path.join(dir, 'cursor.json') : null;
   const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch, bar, style, cursor };

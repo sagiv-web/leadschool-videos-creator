@@ -293,7 +293,7 @@ function openAsk() {
   askMode = null;
   document.querySelectorAll('.choice').forEach((c) => c.classList.remove('on'));
   $('askCourse').hidden = true; $('askReel').hidden = true; $('askGo').disabled = true;
-  $('lessonTitle').value = '';
+  $('lessonTitle').value = ''; $('recName').value = ''; $('askName').hidden = true;
   applyCapture(settings.capture || 'screen');
   $('ask').classList.add('show');
   api.whisperStatus().then((w) => {
@@ -306,8 +306,10 @@ function chooseMode(m) {
   document.querySelectorAll('.choice').forEach((c) => c.classList.toggle('on', c.dataset.mode === m));
   $('askCourse').hidden = m !== 'course';
   $('askReel').hidden = m !== 'reel';
-  $('askGo').disabled = false;
-  (m === 'course' ? $('lessonTitle') : $('reelT1')).focus();
+  $('askName').hidden = false;
+  $('recName').placeholder = m === 'reel' ? 'לדוגמה: רילס – 3 טעויות בקמפיין' : 'לדוגמה: שיעור 3 – הגדרת קמפיין';
+  $('askGo').disabled = !$('recName').value.trim(); // חובה לתת שם לפני ההקלטה
+  $('recName').focus();
   updatePreview();
 }
 document.querySelectorAll('.choice').forEach((c) => c.onclick = () => chooseMode(c.dataset.mode));
@@ -333,10 +335,14 @@ $('reelT1').addEventListener('input', updatePreview);
 $('reelT2').addEventListener('input', updatePreview);
 $('capture').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { applyCapture(v); api.setSettings({ capture: v }); } };
 $('askCancel').onclick = () => { $('ask').classList.remove('show'); updatePreview(); };
+$('recName').addEventListener('input', () => { $('askGo').disabled = !askMode || !$('recName').value.trim(); });
 $('askGo').onclick = async () => {
-  const title = askMode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()].filter(Boolean).join('\n') : $('lessonTitle').value.trim();
+  const name = $('recName').value.trim();
+  if (!name) { $('recName').focus(); return; }
+  // בשיעור – השם הוא גם שם השיעור; ברילס – הכותרת על המסך נפרדת (ומופיעה רק אם נכתבה)
+  const title = askMode === 'reel' ? [$('reelT1').value.trim(), $('reelT2').value.trim()].filter(Boolean).join('\n') : name;
   $('ask').classList.remove('show');
-  await start({ mode: askMode, title, capture: settings.capture || 'screen' });
+  await start({ mode: askMode, title, name, capture: settings.capture || 'screen' });
   if (state === 'idle') { camSession = false; updatePreview(); } // ההקלטה בוטלה/נכשלה – חוזרים לבועה
 };
 $('ask').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('askGo').disabled) $('askGo').click(); if (e.key === 'Escape') $('askCancel').click(); });
@@ -399,7 +405,7 @@ async function countdown(n) {
   });
 }
 
-async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
+async function start({ mode = 'course', title = '', name = '', capture = 'screen' } = {}) {
   if (state !== 'idle') return;
   const camOnly = capture === 'camera';
   camSession = camOnly; currentMode = mode;
@@ -443,7 +449,7 @@ async function start({ mode = 'course', title = '', capture = 'screen' } = {}) {
   // ב"רק אני" ההקלטה הראשית היא המצלמה עצמה – אין צורך בקובץ מצלמה נוסף
   const withCam = !camOnly && (mode === 'reel' || $('saveCamera').checked) && camId !== 'none';
   await api.recStart({
-    title, camera: withCam, mode, source: capture,
+    title, name, camera: withCam, mode, source: capture,
     layout: camOnly ? 'cam' : settings.reelLayout,
     sourceId: camOnly ? null : settings.sourceId,
   });
