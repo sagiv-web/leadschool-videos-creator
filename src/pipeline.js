@@ -121,7 +121,7 @@ function newStatus(video, steps, notify) {
     skip(id, note) { Object.assign(step(id), { state: 'skip', note }); push(); },
     fail(id, err) { Object.assign(step(id), { state: 'error', note: String(err.message || err).slice(0, 400) }); push(); },
     output(o) {
-      const i = st.outputs.findIndex((x) => x.path === o.path);
+      const i = st.outputs.findIndex((x) => (x.json && x.json === o.json) || x.path === o.path);
       if (i >= 0) st.outputs[i] = o; else st.outputs.push(o);
       push();
     },
@@ -169,9 +169,10 @@ async function transcribeStep(s, video, window) {
 }
 
 // ---------- רילס: בנייה, שמירת פרויקט לעריכה, ורינדור מחדש ----------
-async function buildReel({ s, id, dir, video, ranges, words, title, layout, speaker, opts = instructions.DEFAULTS }) {
+async function buildReel({ s, id, dir, video, ranges, words, title, layout, speaker, opts = instructions.DEFAULTS, draft = false }) {
   const camera = fs.existsSync(path.join(dir, 'camera.mp4')) ? path.join(dir, 'camera.mp4') : null;
   if (opts.layout) layout = opts.layout;
+  const baseRanges = ranges.map((r) => [...r]); // לפני הסרת "אממ" – לשינויים בטיוטה
   // מסירים מילות מילוי ("אממ", "אהה") מהסרטון עצמו – לא רק מהכתוביות
   if (words && opts.fillers !== false) ranges = reels.subtractRanges(ranges, reels.fillerCuts(words));
   const captions = (words && opts.captions !== false ? reels.buildCaptions(words, ranges) : []).map((c) => ({ ...c, text: fixText(c.text, speaker) }));
@@ -185,13 +186,122 @@ async function buildReel({ s, id, dir, video, ranges, words, title, layout, spea
   const name = sanitize(t.filter(Boolean).join(' ')) || (/^\d{4}-\d\d-\d\d \d\d\.\d\d/.test(dirName) ? `רילס ${new Date().toTimeString().slice(0, 5).replace(':', '.')}` : sanitize(dirName));
   let out = path.join(reelDir, `${speaker ? speaker + ' - ' : ''}${name}${captions.length ? ' - כתוביות' : ''}.mp4`);
   const cursor = fs.existsSync(path.join(dir, 'cursor.json')) ? path.join(dir, 'cursor.json') : null;
-  const proj = { video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch, bar, style, cursor };
+  const draftOut = out.replace(/\.mp4$/, ' - טיוטה.mp4');
+  const proj = {
+    video, camera, ranges, captions, title: t, layout: camera ? layout : 'screen', out, punch, bar, style, cursor,
+    // לטיוטה ולשינויים: מה צריך כדי לבנות מחדש
+    draft, draftOut, words: words || null, baseRanges, userCuts: [], replacements: [], speaker: speaker || '',
+    fillers: opts.fillers !== false, captionsOn: opts.captions !== false, titleText: Array.isArray(title) ? title.filter(Boolean).join('\n') : (title || ''),
+  };
   const jsonPath = out.replace(/\.mp4$/, '.reel.json');
   fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
-  s.start(id, 'מרנדר…');
-  await reels.renderReel({ screen: video, camera, ranges, captions, title: t, layout: proj.layout, out, punch, bar, style, cursor, onProgress: (p) => s.progress(id, p) });
-  s.done(id);
-  s.output({ kind: 'reel', path: out, json: jsonPath, title: t.filter(Boolean).join(' ') });
+  await renderProj(proj, jsonPath, s, id);
+}
+
+// רינדור: טיוטה = מהירה ובאיכות נמוכה (540x960), סופי = איכות מלאה
+async function renderProj(proj, jsonPath, s, id) {
+  const draft = !!proj.draft;
+  const out = draft ? proj.draftOut : proj.out;
+  s.start(id, draft ? 'מכין טיוטה…' : 'מייצא רילס סופי…');
+  await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out, punch: proj.punch !== false, bar: proj.bar !== false, style: proj.style || {}, cursor: proj.cursor || null, preview: draft, onProgress: (p) => s.progress(id, p) });
+  s.done(id, draft ? 'טיוטה מוכנה – צפה ואשר' : '');
+  s.output({ kind: 'reel', draft, path: out, json: jsonPath, title: (proj.title || []).filter(Boolean).join(' ') });
+}
+
+// ---------- שינויים בטיוטה ----------
+// טווחי זמן בטיוטה (אחרי חיתוך) -> טווחים בסרטון המקורי
+function outToSource(ranges, cuts) {
+  const res = [];
+  for (const [a, b] of cuts) {
+    let acc = 0;
+    for (const [s, e] of ranges) {
+      const len = e - s, x = Math.max(a, acc), y = Math.min(b, acc + len);
+      if (y > x) res.push([s + (x - acc), s + (y - acc)]);
+      acc += len;
+    }
+  }
+  return res;
+}
+const LOOSE_REEL = { noiseDb: -38, minDur: 1.3, pad: 0.3 };
+async function reviseReel({ jsonPath, text, notify }) {
+  const proj = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+  const c = instructions.parseChanges(text);
+  const ch = c.changes;
+  const s = newStatus(proj.video, [['reel', 'טיוטה חדשה לפי השינויים']], notify);
+  try {
+    if (!c.understood.length) throw new Error('לא זיהיתי שינויים מוכרים. נסה ניסוח כמו בכפתורים, למשל: "תחתוך מ-0:05 עד 0:08", "בלי זומים", "כותרת: ..."');
+    let rebuild = false;
+    // קצב חיתוכים: בונים מחדש את הבסיס מתוך החלון המקורי
+    if (ch.silence) {
+      const base = proj.baseRanges || proj.ranges;
+      const a = base[0][0], b = base[base.length - 1][1];
+      if (ch.silence === 'off') proj.baseRanges = [[a, b]];
+      else {
+        const P = ch.silence === 'tight' ? REEL_SILENCE : LOOSE_REEL;
+        const list = await ff.silencesWindow(proj.video, a, b, { ...P, pre: audio.detectPre() }).catch(() => []);
+        const cuts = list.map(([x, y]) => [x <= a + 0.05 ? x : x + P.pad, y >= b - 0.05 ? y : y - P.pad]).filter(([x, y]) => y - x > 0.15);
+        proj.baseRanges = reels.subtractRanges([[a, b]], cuts);
+      }
+      rebuild = true;
+    }
+    if (ch.fillers != null) { proj.fillers = ch.fillers; rebuild = true; }
+    // חיתוכים לפי זמן בטיוטה + התחלה/סוף
+    const total = proj.ranges.reduce((x, [a, b]) => x + b - a, 0);
+    const outCuts = [...c.cuts];
+    if (c.trimStart) outCuts.push([0, c.trimStart]);
+    if (c.trimEnd) outCuts.push([Math.max(0, total - c.trimEnd), total]);
+    if (outCuts.length) { proj.userCuts = [...(proj.userCuts || []), ...outToSource(proj.ranges, outCuts)]; rebuild = true; }
+    if (rebuild) {
+      let r = proj.baseRanges || proj.ranges;
+      if (proj.words && proj.fillers) r = reels.subtractRanges(r, reels.fillerCuts(proj.words));
+      if (proj.userCuts?.length) r = reels.subtractRanges(r, proj.userCuts);
+      r = r.filter(([a, b]) => b - a > 0.05);
+      if (!r.length) throw new Error('אחרי החיתוכים לא נשאר כלום מהסרטון');
+      proj.ranges = r;
+    }
+    // כתוביות
+    if (ch.captions != null) proj.captionsOn = ch.captions;
+    if (c.replace.length) proj.replacements = [...(proj.replacements || []), ...c.replace];
+    const applyRep = (txt) => (proj.replacements || []).reduce((x, [a, b]) => x.split(a).join(b), txt);
+    if (rebuild || ch.captions != null) {
+      proj.captions = proj.captionsOn && proj.words ? reels.buildCaptions(proj.words, proj.ranges).map((k) => ({ ...k, text: applyRep(fixText(k.text, proj.speaker)) })) : [];
+      if (proj.captionsOn && !proj.words) s.progress('reel', 0, 'אין תמלול לסרטון הזה – הכתוביות לא נוספו');
+    } else if (c.replace.length) {
+      proj.captions = proj.captions.map((k) => { const text = c.replace.reduce((x, [a, b]) => x.split(a).join(b), k.text); return text === k.text ? k : { ...k, text, words: text.split(' ').length === k.text.split(' ').length ? k.words : null }; });
+    }
+    // סגנון
+    proj.style = { ...(proj.style || {}) };
+    if (ch.highlight != null) proj.style.highlight = ch.highlight;
+    if (ch.color) proj.style.color = ch.color;
+    if (ch.captionSize) proj.style.size = ch.captionSize;
+    if (ch.punch != null) proj.punch = ch.punch;
+    if (ch.bar != null) proj.bar = ch.bar;
+    if (ch.layout && proj.camera) proj.layout = ch.layout;
+    // כותרת
+    if (c.title != null) { proj.titleText = c.title; proj.title = splitTitle(c.title); }
+    else if (ch.titleOn === false) proj.title = ['', ''];
+    else if (ch.titleOn === true) proj.title = splitTitle(proj.titleText || '');
+    proj.draft = true;
+    proj.revisions = [...(proj.revisions || []), { at: new Date().toISOString(), text, understood: c.understood }];
+    fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
+    await renderProj(proj, jsonPath, s, 'reel');
+  } catch (e) { s.fail('reel', e); }
+  s.finish();
+}
+
+// אישור הטיוטה: ייצוא סופי באיכות מלאה, והטיוטה נמחקת
+async function approveReel({ jsonPath, notify }) {
+  const proj = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+  const s = newStatus(proj.video, [['reel', 'ייצוא הרילס הסופי']], notify);
+  try {
+    proj.draft = false;
+    await renderProj(proj, jsonPath, s, 'reel');
+    fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
+    if (proj.draftOut && fs.existsSync(proj.draftOut)) fs.rmSync(proj.draftOut, { force: true });
+    s.st.outputs = s.st.outputs.filter((o) => o.path !== proj.draftOut);
+    s.output({ kind: 'reel', draft: false, path: proj.out, json: jsonPath, title: (proj.title || []).filter(Boolean).join(' ') });
+  } catch (e) { s.fail('reel', e); }
+  s.finish();
 }
 
 async function rerenderReel({ jsonPath, title, captions, layout, punch, bar, notify }) {
@@ -201,14 +311,10 @@ async function rerenderReel({ jsonPath, title, captions, layout, punch, bar, not
   if (layout && proj.camera) proj.layout = layout;
   if (punch != null) proj.punch = punch;
   if (bar != null) proj.bar = bar;
+  if (title) proj.titleText = Array.isArray(title) ? title.filter(Boolean).join('\n') : title;
   fs.writeFileSync(jsonPath, JSON.stringify(proj, null, 2));
-  const s = newStatus(proj.video, [['reel', 'רינדור מחדש של הרילס']], notify);
-  try {
-    s.start('reel');
-    await reels.renderReel({ screen: proj.video, camera: proj.camera, ranges: proj.ranges, captions: proj.captions, title: proj.title, layout: proj.layout, out: proj.out, punch: proj.punch !== false, bar: proj.bar !== false, style: proj.style || {}, cursor: proj.cursor || null, onProgress: (p) => s.progress('reel', p) });
-    s.done('reel');
-    s.output({ kind: 'reel', path: proj.out, json: jsonPath, title: proj.title.filter(Boolean).join(' ') });
-  } catch (e) { s.fail('reel', e); }
+  const s = newStatus(proj.video, [['reel', proj.draft ? 'טיוטה חדשה' : 'רינדור מחדש של הרילס']], notify);
+  try { await renderProj(proj, jsonPath, s, 'reel'); } catch (e) { s.fail('reel', e); }
   s.finish();
 }
 
@@ -218,7 +324,7 @@ async function run({ dir, video, mode, layout, title, speaker, notify, opts = in
   const kept = keptFromProject(dir, video, D);
 
   if (mode === 'reel') {
-    const s = newStatus(video, [['silence', 'ניקוי שקטים'], ['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'בניית הרילס – כתוביות, כותרת, סאונד']], notify);
+    const s = newStatus(video, [['silence', 'ניקוי שקטים'], ['transcribe', 'תמלול עברית (על המק, חינם)'], ['reel', 'טיוטת רילס – כתוביות, כותרת, סאונד']], notify);
     s.done('silence');
     let words = null;
     if (opts.captions === false && opts.fillers === false) {
@@ -229,7 +335,7 @@ async function run({ dir, video, mode, layout, title, speaker, notify, opts = in
         fs.writeFileSync(path.join(dir, 'transcript.json'), JSON.stringify(words));
       } catch (e) { s.fail('transcribe', e); }
     }
-    try { await buildReel({ s, id: 'reel', dir, video, ranges: kept, words, title, layout, speaker, opts }); } catch (e) { s.fail('reel', e); }
+    try { await buildReel({ s, id: 'reel', dir, video, ranges: kept, words, title, layout, speaker, opts, draft: true }); } catch (e) { s.fail('reel', e); }
     s.finish();
     return;
   }
@@ -266,7 +372,7 @@ async function reelFromEditor({ dir, video, window, title, layout, exact = false
     if (!window && fs.existsSync(cache)) { words = JSON.parse(fs.readFileSync(cache, 'utf8')); s.done('transcribe', 'נטען תמלול קיים'); }
     else words = await transcribeStep(s, video, window || [0, D]);
   } catch (e) { s.fail('transcribe', e); }
-  try { await buildReel({ s, id: 'reel', dir, video, ranges, words, title, layout, speaker, opts: { ...instructions.DEFAULTS, ...(exact ? { fillers: false } : {}), ...(raw ? { punch: false, bar: false } : {}), captions } }); } catch (e) { s.fail('reel', e); }
+  try { await buildReel({ s, id: 'reel', dir, video, ranges, words, title, layout, speaker, opts: { ...instructions.DEFAULTS, ...(exact ? { fillers: false } : {}), ...(raw ? { punch: false, bar: false } : {}), captions }, draft: !raw }); } catch (e) { s.fail('reel', e); }
   s.finish();
 }
 
@@ -277,7 +383,7 @@ function listReels(dir) {
     const jsonPath = path.join(rd, f);
     try {
       const p = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-      return { kind: 'reel', path: p.out, json: jsonPath, title: (p.title || []).filter(Boolean).join(' ') };
+      return { kind: 'reel', draft: !!p.draft, path: p.draft ? p.draftOut : p.out, json: jsonPath, title: (p.title || []).filter(Boolean).join(' ') };
     } catch (_) { return null; }
   }).filter((x) => x && fs.existsSync(x.path));
 }
@@ -285,4 +391,4 @@ function listReels(dir) {
 const readReel = (jsonPath) => JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
 const getStatus = (video) => statuses.get(video) || null;
 
-module.exports = { defaultMaxWidth, zoomInfo, projectFile, prepare, run, reelFromEditor, rerenderReel, listReels, readReel, getStatus, splitTitle };
+module.exports = { defaultMaxWidth, zoomInfo, projectFile, prepare, run, reelFromEditor, rerenderReel, reviseReel, approveReel, listReels, readReel, getStatus, splitTitle };

@@ -42,7 +42,16 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .spin { display: inline-block; animation: spin 1s linear infinite; }
   #modal { position: fixed; inset: 0; background: rgba(10,10,14,.8); display: none; align-items: center; justify-content: center; z-index: 8; }
-  #modal.show, #askEd.show, #instr.show { display: flex; }
+  #modal.show, #askEd.show, #instr.show, #draft.show { display: flex; }
+  #draft { position: fixed; inset: 0; background: rgba(10,10,14,.85); display: none; align-items: center; justify-content: center; z-index: 9; }
+  #draft .mbox { width: min(820px, 94vw); }
+  #draft .dwrap { display: flex; gap: 16px; align-items: flex-start; }
+  #draft video { width: 260px; aspect-ratio: 9/16; background: #000; border-radius: 12px; flex: none; }
+  #draft .dside { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  #dText { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; resize: vertical; outline: none; -webkit-user-select: text; user-select: text; }
+  #dText:focus { border-color: var(--accent); }
+  .out.draftOut { border-color: #f5b041; }
+  @media (max-width: 640px) { #draft .dwrap { flex-direction: column; align-items: center; } }
   #instr { position: fixed; inset: 0; background: rgba(10,10,14,.85); display: none; align-items: center; justify-content: center; z-index: 10; }
   #inText { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; resize: vertical; outline: none; -webkit-user-select: text; user-select: text; }
   #inText:focus { border-color: var(--accent); }
@@ -176,6 +185,25 @@
     <button id="inManual" class="ghost">✂️ אערוך בעצמי</button>
     <button id="inDefault" class="ghost">ערוך כרגיל</button>
     <button id="inGo" class="primary" style="flex:1">✨ התחל עריכה אוטומטית</button>
+  </div>
+</div></div>
+
+<div id="draft"><div class="mbox">
+  <h1>📝 טיוטת רילס</h1>
+  <div class="dwrap">
+    <video id="dVideo" controls playsinline></video>
+    <div class="dside">
+      <div class="small muted">צפה בטיוטה. מרוצה? אשר והרילס ייוצא באיכות מלאה. רוצה שינויים? כתוב מה לשנות – ותקבל טיוטה חדשה.</div>
+      <textarea id="dText" rows="4" placeholder="לדוגמה: תחתוך מ-0:05 עד 0:08, בלי זומים, כותרת: 3 טעויות בקמפיין, במקום קמפין תכתוב קמפיין"></textarea>
+      <div id="dChips" class="chips"></div>
+      <div id="dUnderstood" class="understood"></div>
+      <div class="small muted" id="dHint">💡 הזמנים לפי הנגן של הטיוטה. אפשר גם לתקן כתוביות ידנית ב"✏️ כתוביות וכותרת".</div>
+    </div>
+  </div>
+  <div class="row">
+    <button id="dClose" class="ghost">סגור</button>
+    <button id="dRevise">🔁 תעשה את השינויים</button>
+    <button id="dApprove" class="primary" style="flex:1">✅ מאשר – ייצא רילס סופי</button>
   </div>
 </div></div>
 

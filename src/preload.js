@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld('api', {
   reelCreate: invoke('reel:create'),
   reelRead: invoke('reel:read'),
   reelRerender: invoke('reel:rerender'),
+  reelRevise: invoke('reel:revise'),
+  reelApprove: invoke('reel:approve'),
+  parseChanges: invoke('changes:parse'),
   onAutoUpdate: on('auto:update'),
 
   reveal: invoke('reveal'),

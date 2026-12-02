@@ -353,6 +353,7 @@ function openExisting(video) {
 // עריכה אוטומטית לסרטון קיים, אחרי שהמשתמש בחר שיעור/רילס
 // פענוח הוראות העריכה (לתצוגה "הבנתי: ..." בזמן הקלדה)
 ipcMain.handle('instr:parse', (_e, text) => instructions.parse(text).understood);
+ipcMain.handle('changes:parse', (_e, text) => instructions.parseChanges(text).understood);
 
 ipcMain.handle('auto:start', async (e, { mode, title, layout, text = '' }) => {
   const win = BrowserWindow.fromWebContents(e.sender);
@@ -424,7 +425,7 @@ ipcMain.handle('auto:get', (e) => {
   const { dir, video } = BrowserWindow.fromWebContents(e.sender).__target;
   const st = pipeline.getStatus(video) || { video, running: false, steps: [], outputs: [] };
   // מוסיף רילסים שנשמרו בעבר בתיקייה
-  for (const r of pipeline.listReels(dir)) if (!st.outputs.some((o) => o.path === r.path)) st.outputs.push(r);
+  for (const r of pipeline.listReels(dir)) if (!st.outputs.some((o) => (o.json && o.json === r.json) || o.path === r.path)) st.outputs.push(r);
   let meta = {};
   try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (_) {}
   return { ...st, meta, hasCamera: fs.existsSync(path.join(dir, 'camera.mp4')) };
@@ -436,6 +437,19 @@ ipcMain.handle('reel:create', (e, { window, title, layout, exact, captions }) =>
   return true;
 });
 ipcMain.handle('reel:read', (_e, jsonPath) => pipeline.readReel(jsonPath));
+// טיוטת רילס: שינויים בטקסט חופשי, ואישור לייצוא סופי
+ipcMain.handle('reel:revise', (e, { jsonPath, text }) => {
+  const { video } = BrowserWindow.fromWebContents(e.sender).__target;
+  if (pipeline.getStatus(video)?.running) return false;
+  pipeline.reviseReel({ jsonPath, text, notify: notifyEditors }).catch((err) => console.error(err));
+  return true;
+});
+ipcMain.handle('reel:approve', (e, { jsonPath }) => {
+  const { video } = BrowserWindow.fromWebContents(e.sender).__target;
+  if (pipeline.getStatus(video)?.running) return false;
+  pipeline.approveReel({ jsonPath, notify: notifyEditors }).catch((err) => console.error(err));
+  return true;
+});
 ipcMain.handle('reel:rerender', (e, { jsonPath, title, captions, layout, punch, bar }) => {
   const { video } = BrowserWindow.fromWebContents(e.sender).__target;
   if (pipeline.getStatus(video)?.running) return false;

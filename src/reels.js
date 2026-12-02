@@ -281,7 +281,8 @@ function panExpr({ samples, ranges, SW, VW = 1080 }) {
 // ---------- רינדור ----------
 // layout: 'cam' (רק מצלמה), 'split' (מסך למעלה – שני שליש, מצלמה למטה – שליש), 'screen' (רק מסך / סרטון מהטלפון)
 // cursor: נתיב ל-cursor.json (אם יש) – המסך בפריסת split עוקב אחרי העכבר
-async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true, style = {}, cursor = null }) {
+// preview: טיוטה מהירה – 540x960, קידוד מהיר (האודיו מעובד כרגיל כדי שהטיוטה תישמע כמו הסופי)
+async function renderReel({ screen, camera, ranges, captions, title, layout, out, onProgress, punch = true, bar = true, style = {}, cursor = null, preview = false }) {
   if (!camera || !fs.existsSync(camera)) layout = 'screen';
   const total = ranges.reduce((a, [s, e]) => a + e - s, 0);
   const expr = ranges.map(([s, e]) => `between(t,${s.toFixed(3)},${e.toFixed(3)})`).join('+');
@@ -319,7 +320,7 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
     g.push(`[base]${barTrack}[bt]`);
     g.push(`[bt][barsrc]${barOverlay(total)}[base2]`);
   }
-  g.push(`[${bar ? 'base2' : 'base'}]ass=filename='${ff.fp(ass)}':fontsdir='${ff.fp(FONTS)}',format=yuv420p[v]`);
+  g.push(`[${bar ? 'base2' : 'base'}]ass=filename='${ff.fp(ass)}':fontsdir='${ff.fp(FONTS)}'${preview ? ',scale=540:960' : ''},format=yuv420p[v]`);
   const fx = await audio.chain(screen, expr, { I: -14, TP: -1.5, LRA: 7 });
   // סאונד המחשב (אם הוקלט בהקלטת המסך) – מתערבב אחרי ניקוי הקול, עם אותם מעברים רכים בחיתוכים
   const sys = audio.sysFile(screen);
@@ -331,6 +332,12 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   fs.writeFileSync(script, g.join(';\n'));
 
   try {
+    if (preview) {
+      await ff.run(['-y', '-i', screen, ...(layout !== 'screen' ? ['-i', camera] : []), ...(mix ? ['-i', sys] : []),
+        '-filter_complex_script', script, '-map', '[v]', '-map', '[a]',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '27', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out], { total, onProgress });
+      return out;
+    }
     await ff.encodeWithFallback((enc) => [
       '-i', screen, ...(layout !== 'screen' ? ['-i', camera] : []), ...(mix ? ['-i', sys] : []),
       '-filter_complex_script', script, '-map', '[v]', '-map', '[a]',
