@@ -25,6 +25,7 @@ const DEFAULTS = {
   bubbleSize: 220,
   bubbleShape: 'circle',
   saveCamera: true,
+  sysAudio: true,        // סאונד המחשב בהקלטות מסך – מסומן כברירת מחדל
   capture: 'screen',     // screen = מסך + אני, camera = רק אני
   countdown: 3,
   mode: 'course',        // course | reel
