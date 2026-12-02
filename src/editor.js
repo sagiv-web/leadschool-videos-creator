@@ -345,69 +345,17 @@ function renderAuto(st) {
     <div class="step ${x.state}"><span class="ic">${icon[x.state]}</span><span>${esc(x.label)}</span>
       ${x.state === 'active' && x.p > 0 ? `<div class="bar"><div style="width:${Math.round(x.p * 100)}%"></div></div>` : ''}
       ${x.note ? `<span class="nt">${esc(x.note)}</span>` : ''}</div>`).join('');
-  $('autoOutputs').innerHTML = (st.outputs || []).map((o, i) => o.draft ? `
-    <div class="out draftOut"><div class="t">📝 טיוטה: ${esc(o.title || 'רילס')}</div>
-      <div class="row"><button data-draft="${i}" class="primary">👀 צפה, שנה או אשר</button>${o.json ? `<button data-edit="${i}">✏️ כתוביות</button>` : ''}<button data-reveal="${i}" class="ghost">📁</button></div></div>` : `
+  $('autoOutputs').innerHTML = (st.outputs || []).map((o, i) => `
     <div class="out"><div class="t">${o.kind === 'reel' ? '📱' : '🎬'} ${esc(o.title || 'רילס')}</div>
       <div class="row"><button data-open="${i}">▶ פתח</button>${o.json ? `<button data-edit="${i}">✏️ כתוביות וכותרת</button>` : ''}<button data-reveal="${i}" class="ghost">📁</button></div></div>`).join('');
   const outs = st.outputs || [];
-  $('autoOutputs').querySelectorAll('[data-draft]').forEach((b) => b.onclick = () => openDraft(outs[b.dataset.draft]));
-  // טיוטה חדשה סיימה להיבנות – פותחים אותה מיד לצפייה ואישור
-  const newest = [...outs].reverse().find((o) => o.draft);
-  if (wasRunning && !st.running && newest && !(st.steps || []).some((x) => x.state === 'error')) openDraft(newest);
-  if (!st.running && draftOpen) { const d = outs.find((o) => o.json === draftOpen.json); if (!d || !d.draft) closeDraft(); }
-  wasRunning = !!st.running;
   $('autoOutputs').querySelectorAll('[data-open]').forEach((b) => b.onclick = () => api.openPath(outs[b.dataset.open].path));
   $('autoOutputs').querySelectorAll('[data-reveal]').forEach((b) => b.onclick = () => api.reveal(outs[b.dataset.reveal].path));
   $('autoOutputs').querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => openReelEditor(outs[b.dataset.edit].json));
   $('makeReel').disabled = !!st.running;
 }
 api.onAutoUpdate((st) => renderAuto({ ...autoState, ...st, outputs: mergeOutputs(autoState?.outputs, st.outputs) }));
-// רילס מזוהה לפי קובץ הפרויקט שלו (json) – כך טיוטה שאושרה מתחלפת ברילס הסופי ולא נשארת ברשימה
-const outKey = (o) => o.json || o.path;
-const mergeOutputs = (a = [], b = []) => { const m = [...a]; for (const o of b) { const i = m.findIndex((x) => outKey(x) === outKey(o)); if (i >= 0) m[i] = o; else m.push(o); } return m; };
-
-// ---------- טיוטת רילס: צפייה, שינויים, אישור ----------
-let wasRunning = false, draftOpen = null, dTimer = null;
-const fileUrl = (p) => 'file://' + (p.startsWith('/') ? '' : '/') + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
-const DRAFT_CHIPS = ['תחתוך מ-0:00 עד 0:02', 'חיתוכים יותר מהירים', 'קצב רגוע', 'בלי זומים', 'עם זומים', 'כתוביות גדולות', 'בלי כתוביות', 'הדגשה בכחול', 'בלי פס התקדמות', 'כותרת: ', 'במקום X תכתוב Y', 'תוריד 1 שניות מהסוף'];
-function openDraft(o) {
-  draftOpen = o;
-  $('dVideo').src = fileUrl(o.path) + '?t=' + Date.now();
-  $('dText').value = '';
-  $('dChips').innerHTML = DRAFT_CHIPS.map((c) => `<button data-chip="${esc(c)}">+ ${esc(c)}</button>`).join('');
-  $('dChips').querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => {
-    const v = $('dText').value.trim();
-    $('dText').value = v ? `${v.replace(/[,،]\s*$/, '')}, ${b.dataset.chip}` : b.dataset.chip;
-    $('dText').focus(); showChanges();
-  });
-  $('draft').classList.add('show');
-  showChanges();
-}
-function closeDraft() { $('dVideo').pause(); $('dVideo').removeAttribute('src'); $('draft').classList.remove('show'); draftOpen = null; }
-async function showChanges() {
-  const text = $('dText').value.trim();
-  const u = text ? await api.parseChanges(text) : [];
-  $('dUnderstood').classList.toggle('none', !u.length);
-  $('dUnderstood').textContent = !text ? 'כתוב מה לשנות – או לחץ "מאשר" אם הטיוטה טובה.' : u.length ? '✓ הבנתי: ' + u.join(' · ') : 'לא זיהיתי שינויים מוכרים – נסה ניסוח כמו בכפתורים.';
-  $('dRevise').disabled = !u.length;
-}
-$('dText').addEventListener('input', () => { clearTimeout(dTimer); dTimer = setTimeout(showChanges, 250); });
-$('dText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('dRevise').disabled) $('dRevise').click(); });
-$('dClose').onclick = closeDraft;
-$('dVideo').addEventListener('timeupdate', () => { $('dHint').textContent = `💡 הזמנים לפי הנגן של הטיוטה (עכשיו ${fmt($('dVideo').currentTime)}). אפשר גם לתקן כתוביות ידנית ב"✏️ כתוביות".`; });
-$('dRevise').onclick = async () => {
-  const o = draftOpen, text = $('dText').value.trim();
-  if (!o || !text) return;
-  closeDraft();
-  if (!(await api.reelRevise({ jsonPath: o.json, text }))) alert('תהליך אחר עדיין רץ – חכה שיסתיים');
-};
-$('dApprove').onclick = async () => {
-  const o = draftOpen;
-  if (!o) return;
-  closeDraft();
-  if (!(await api.reelApprove({ jsonPath: o.json }))) alert('תהליך אחר עדיין רץ – חכה שיסתיים');
-};
+const mergeOutputs = (a = [], b = []) => { const m = [...a]; for (const o of b) { const i = m.findIndex((x) => x.path === o.path); if (i >= 0) m[i] = o; else m.push(o); } return m; };
 
 // מודאל כללי
 let modalGo = null;
