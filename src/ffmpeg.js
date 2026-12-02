@@ -226,18 +226,24 @@ async function exportCut(input, segments, output, { enhance = true, onProgress, 
   // הפלט הסופי תמיד עד 1920 רוחב (הזום כבר מייצר בגודל הזה, ישירות מהמקור החד)
   let graph = (zparts.length ? `[0:v]fps=${fps}[v0];${zparts.join(';')};[vz]` : `[0:v]fps=${fps},`) +
     `select='${expr}',setpts=N/${fps}/TB,scale='min(${maxWidth},iw)':-2:flags=lanczos,format=yuv420p[v]`;
+  let extraIn = [];
   const ow = Math.min(maxWidth, zparts.length ? zoom.w : src.w || 1920);
   const oh = Math.round(ow * ((src.h || 1080) / (src.w || 1920)));
   if (audio) {
     // שיפור קול: אותה שרשרת כמו ברילסים, מנורמל ל-16- LUFS (סטנדרט לקורסים/יוטיוב)
     const fx = enhance ? ',' + (await require('./audio').chain(input, expr, { I: -16, TP: -1.5, LRA: 11 })) : ',aresample=48000';
-    graph += `;[0:a]aselect='${expr}',asetpts=N/SR/TB${fx}[a]`;
+    // סאונד המחשב (אם הוקלט) – מתערבב אחרי ניקוי הקול
+    const A = require('./audio');
+    const sys = A.sysFile(input);
+    const mix = sys ? await A.sysMix(sys, expr, -16, 1, 'vo', 'a') : null;
+    if (mix) { extraIn = ['-i', sys]; graph += `;[0:a]aselect='${expr}',asetpts=N/SR/TB${fx}[vo];${mix.join(';')}`; }
+    else graph += `;[0:a]aselect='${expr}',asetpts=N/SR/TB${fx}[a]`;
   }
   const script = path.join(os.tmpdir(), `cr-filter-${Date.now()}.txt`);
   fs.writeFileSync(script, graph);
   try {
     return await encodeWithFallback((enc) => [
-      '-i', input, '-filter_complex_script', script,
+      '-i', input, ...extraIn, '-filter_complex_script', script,
       '-map', '[v]', ...(audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : []),
       ...enc, '-r', String(fps), '-movflags', '+faststart', output,
     ], { total, onProgress }, { quality, codec, w: ow, h: oh, fps });

@@ -12,6 +12,9 @@ const whisper = require('./whisper');
 const instructions = require('./instructions');
 const updater = require('./updater');
 
+// סאונד המחשב (loopback) ב-Mac: ScreenCaptureKit (macOS 13+). ב-Windows זה עובד בלי דגלים
+app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
+
 // ---------- הגדרות ----------
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const DEFAULTS = {
@@ -193,7 +196,18 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
 }
 
-ipcMain.handle('rec:start', async (_e, { title, name: given, camera, mode, layout, sourceId, source }) => {
+// getDisplayMedia מה-renderer – משמש רק כדי לקבל את סאונד המחשב (המסך עצמו מוקלט כמו קודם)
+app.whenReady().then(() => {
+  require('electron').session.defaultSession.setDisplayMediaRequestHandler(async (_req, cb) => {
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
+      const src = sources.find((s) => s.id === settings.sourceId) || sources.find((s) => s.id.startsWith('screen')) || sources[0];
+      cb(src ? { video: src, audio: 'loopback' } : {});
+    } catch (e) { console.error('display media', e); cb({}); }
+  });
+});
+
+ipcMain.handle('rec:start', async (_e, { title, name: given, camera, system, mode, layout, sourceId, source }) => {
   const oneLine = (title || '').replace(/\s*\n\s*/g, ' ').trim();
   // התיקייה נקראת בשם שנתת לפני ההקלטה (אם כבר קיימת – מוסיפים (2), (3)…)
   let name = sanitize(given) || `${stamp()}${mode === 'reel' ? ' - רילס' : ''}${oneLine ? ' - ' + sanitize(oneLine) : ''}`;
@@ -204,6 +218,7 @@ ipcMain.handle('rec:start', async (_e, { title, name: given, camera, mode, layou
     dir, named: !!sanitize(given), title: (title || '').trim(), mode: mode || 'course', layout: layout || 'split', source: source || 'screen', streams: {
       screen: fs.createWriteStream(path.join(dir, 'raw-screen.webm')),
       ...(camera ? { camera: fs.createWriteStream(path.join(dir, 'raw-camera.webm')) } : {}),
+      ...(system ? { system: fs.createWriteStream(path.join(dir, 'raw-system.webm')) } : {}),
     },
   };
   session.cursor = await startCursor(sourceId);
@@ -280,6 +295,13 @@ ipcMain.handle('rec:stop', async (e, { seconds, recInfo } = {}) => {
     fs.writeFileSync(metaFile, JSON.stringify({ ...m, rec: { w: p.w, h: p.h, fps: p.fps, codec: p.codec, kbps: p.kbps, ...(recInfo || {}) } }, null, 2));
   } catch (_) {}
 
+  // סאונד המחשב נשמר כקובץ נפרד (system.m4a) – מתערבב בייצוא אחרי ניקוי הקול, כדי ש-RNNoise לא "ינקה" אותו
+  const rawSys = path.join(dir, 'raw-system.webm');
+  if (fs.existsSync(rawSys)) {
+    send('שמירת סאונד המחשב', 0);
+    if (fs.statSync(rawSys).size > 2000) await ff.run(['-y', '-fflags', '+genpts', '-i', rawSys, '-vn', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', path.join(dir, 'system.m4a')]).catch((err) => console.error('system audio', err));
+    fs.rmSync(rawSys, { force: true });
+  }
   const rawCam = path.join(dir, 'raw-camera.webm');
   if (fs.existsSync(rawCam)) {
     send('המרת קובץ המצלמה', 0);
@@ -358,7 +380,8 @@ ipcMain.handle('editor:load', async (e) => {
   const [dur, pk] = await Promise.all([ff.duration(video), ff.peaks(video)]);
   let project = null;
   try { project = JSON.parse(fs.readFileSync(pipeline.projectFile(dir, video), 'utf8')); } catch (_) {}
-  return { dir, video, name, url: pathToFileURL(video).href, duration: dur, peaks: pk, project, ask: !!win.__target.ask, pending: win.__target.pending || null, lastInstr: settings.lastInstr || {} };
+  const sys = path.join(path.dirname(video), 'system.m4a');
+  return { dir, video, name, sysUrl: fs.existsSync(sys) ? pathToFileURL(sys).href : null, url: pathToFileURL(video).href, duration: dur, peaks: pk, project, ask: !!win.__target.ask, pending: win.__target.pending || null, lastInstr: settings.lastInstr || {} };
 });
 
 ipcMain.handle('editor:zooms', async (e) => {

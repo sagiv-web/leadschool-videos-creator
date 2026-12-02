@@ -26,6 +26,7 @@ async function init() {
   settings = await api.getSettings();
   $('dir').textContent = settings.outputDir;
   $('saveCamera').checked = settings.saveCamera;
+  $('sysAudio').checked = !!settings.sysAudio;
   setSeg('size', String(settings.bubbleSize));
   setSeg('shape', settings.bubbleShape);
   setSeg('layout', settings.reelLayout);
@@ -358,6 +359,7 @@ $('relaunch').onclick = () => api.relaunch();
 $('camera').onchange = async () => { api.setSettings({ cameraId: $('camera').value }); await probeCamera(); applyBubble(); };
 $('mic').onchange = () => { api.setSettings({ micId: $('mic').value }); startMicPreview(); };
 $('saveCamera').onchange = () => api.setSettings({ saveCamera: $('saveCamera').checked });
+$('sysAudio').onchange = () => { settings.sysAudio = $('sysAudio').checked; api.setSettings({ sysAudio: settings.sysAudio }); };
 $('chooseDir').onclick = async () => { $('dir').textContent = await api.chooseDir(); };
 $('openEditor').onclick = () => api.openEditorDialog();
 $('size').onclick = (e) => {
@@ -443,13 +445,22 @@ async function start({ mode = 'course', title = '', name = '', capture = 'screen
   } else { recBadge = ''; $('recInfo').textContent = ''; }
   lastRecInfo = recInfo;
   updatePreview(); // ב"רק אני" – התצוגה המקדימה נשארת לאורך כל ההקלטה
+  // סאונד המחשב (סרטונים, דפדפן, אפליקציות) – רק בהקלטת מסך, אם סומן
+  let sysStream = null;
+  if (!camOnly && settings.sysAudio) {
+    try {
+      sysStream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: { width: 320, height: 180, frameRate: 1 } });
+      if (!sysStream.getAudioTracks().length) { sysStream.getTracks().forEach((t) => t.stop()); sysStream = null; }
+    } catch (e) { console.warn('system audio', e); sysStream = null; }
+    if (!sysStream) alert('לא הצלחתי להקליט את סאונד המחשב – ההקלטה תמשיך עם המיקרופון בלבד.\nב-Mac צריך macOS 13 ומעלה, ואישור "הקלטת מסך ושמע מערכת" בהגדרות.');
+  }
   const ok = await countdown(settings.countdown || 3);
-  if (!ok) { screenStream.getTracks().forEach((t) => t.stop()); state = 'idle'; return; }
+  if (!ok) { screenStream.getTracks().forEach((t) => t.stop()); sysStream?.getTracks().forEach((t) => t.stop()); state = 'idle'; return; }
 
   // ב"רק אני" ההקלטה הראשית היא המצלמה עצמה – אין צורך בקובץ מצלמה נוסף
   const withCam = !camOnly && (mode === 'reel' || $('saveCamera').checked) && camId !== 'none';
   await api.recStart({
-    title, name, camera: withCam, mode, source: capture,
+    title, name, camera: withCam, system: !!sysStream, mode, source: capture,
     layout: camOnly ? 'cam' : settings.reelLayout,
     sourceId: camOnly ? null : settings.sourceId,
   });
@@ -469,6 +480,14 @@ async function start({ mode = 'course', title = '', name = '', capture = 'screen
       const camMime = pickMime(['video/webm;codecs=h264', 'video/webm;codecs=vp9', 'video/webm']);
       recorders.push(makeRecorder(cam, 'camera', camMime, 8_000_000, [cam]));
     } catch (e) { console.warn('camera record failed', e); }
+  }
+
+  if (sysStream) {
+    const a = new MediaStream(sysStream.getAudioTracks());
+    const rec = new MediaRecorder(a, { mimeType: pickMime(['audio/webm;codecs=opus', 'audio/webm']), audioBitsPerSecond: 192000 });
+    const done = new Promise((r) => (rec.onstop = r));
+    rec.ondataavailable = (e) => { if (e.data.size) writeChain = writeChain.then(() => e.data.arrayBuffer()).then((buf) => api.recChunk('system', buf)); };
+    recorders.push({ rec, done, stream: a, owned: [sysStream] });
   }
 
   writeChain = Promise.resolve();

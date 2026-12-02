@@ -523,6 +523,17 @@ if (!/Mac/.test(navigator.platform)) document.querySelectorAll('kbd').forEach((k
   });
   $('zoomOn').onchange = draw;
   video.src = data.url;
+  // סאונד המחשב (קובץ נפרד) – מתנגן בעורך מסונכרן עם הסרטון
+  if (data.sysUrl) {
+    const sa = new Audio(data.sysUrl);
+    sa.preload = 'auto';
+    const sync = () => { if (Math.abs(sa.currentTime - video.currentTime) > 0.12) sa.currentTime = video.currentTime; };
+    video.addEventListener('play', () => { sync(); sa.play().catch(() => {}); });
+    video.addEventListener('pause', () => sa.pause());
+    video.addEventListener('seeked', sync);
+    video.addEventListener('timeupdate', () => { if (!video.paused) sync(); });
+    video.addEventListener('volumechange', () => { sa.muted = video.muted; });
+  }
   video.addEventListener('loadedmetadata', () => {
     if (!D && isFinite(video.duration)) { D = video.duration; segs = [{ s: 0, e: D, keep: true }]; }
     $('loading').style.display = 'none';

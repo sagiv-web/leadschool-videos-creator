@@ -1,7 +1,7 @@
 {
   "name": "sagiv-roth-video-creator",
   "productName": "Sagiv Roth Video Creator",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "description": "הקלטת מסך + מצלמה לקורסים דיגיטליים, עם שמירה אוטומטית ועורך מובנה",
   "main": "src/main.js",
   "scripts": {
@@ -36,7 +36,8 @@
       "extendInfo": {
         "NSCameraUsageDescription": "המצלמה משמשת לבועת הווידאו שלך בזמן ההקלטה.",
         "NSMicrophoneUsageDescription": "המיקרופון משמש להקלטת הקול שלך.",
-        "NSScreenCaptureUsageDescription": "צילום המסך משמש להקלטת השיעור."
+        "NSScreenCaptureUsageDescription": "צילום המסך משמש להקלטת השיעור.",
+        "NSAudioCaptureUsageDescription": "סאונד המחשב מוקלט יחד עם המסך, אם בחרת בזה."
       }
     },
     "extraResources": [

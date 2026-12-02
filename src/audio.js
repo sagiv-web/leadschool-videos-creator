@@ -46,4 +46,26 @@ async function chain(input, selectExpr, { I = -14, TP = -1.5, LRA = 7 } = {}) {
 // ניקוי רעשים מלא (בלי mix) – לזיהוי שקטים בלבד
 const detectPre = () => (fs.existsSync(MODEL) ? `highpass=f=75,aresample=48000,arnndn=m='${ff.fp(MODEL)}'` : 'highpass=f=75,afftdn=nr=20:nf=-50');
 
-module.exports = { chain, detectPre, MODEL };
+// ---------- סאונד המחשב (system.m4a ליד ההקלטה) ----------
+// מתערבב אחרי עיבוד הקול: בלי RNNoise/gate (שהיו מוחקים מוזיקה וסרטונים), מנורמל מעט מתחת לקול
+const sysFile = (video) => { const f = path.join(path.dirname(video), 'system.m4a'); return fs.existsSync(f) ? f : null; };
+async function sysMix(sys, selectExpr, voiceI, idx, inL, outL, extra = '') {
+  const I = voiceI - 2;
+  const script = path.join(os.tmpdir(), `cr-sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.txt`);
+  fs.writeFileSync(script, `[0:a]aselect='${selectExpr}',asetpts=N/SR/TB,loudnorm=I=${I}:TP=-3:LRA=11:print_format=json[a]`);
+  let m = null;
+  try {
+    const err = await ff.run(['-i', sys, '-filter_complex_script', script, '-map', '[a]', '-f', 'null', '-']);
+    const j = err.match(/\{[^{}]*"input_i"[^{}]*\}/);
+    m = j ? JSON.parse(j[0]) : null;
+  } catch (_) {} finally { fs.rmSync(script, { force: true }); }
+  if (!m || !isFinite(+m.input_i) || +m.input_i < -60) return null; // לא נוגן שום סאונד במחשב – לא מערבבים
+  const ln = `loudnorm=I=${I}:TP=-3:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
+  return [
+    `[${idx}:a]aselect='${selectExpr}',asetpts=N/SR/TB${extra},aresample=48000,${ln},aresample=48000,aformat=channel_layouts=stereo[sys${outL}]`,
+    `[${inL}]aformat=channel_layouts=stereo[vo${outL}]`,
+    `[vo${outL}][sys${outL}]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=false[${outL}]`,
+  ];
+}
+
+module.exports = { chain, detectPre, MODEL, sysFile, sysMix };

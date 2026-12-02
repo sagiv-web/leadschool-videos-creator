@@ -212,13 +212,14 @@ const barFill = (total) => `color=c=white:s=1080x10:r=30:d=${(total + 1).toFixed
 const barOverlay = (total) => `overlay=x='-w+w*t/${total.toFixed(3)}':y=0:shortest=1`;
 
 // מעבר סאונד רך (10ms) בכל נקודת חיתוך – בלי "קליקים"
-function cutFades(ranges) {
+function cutFades(ranges, stereo = false) {
   const cuts = [];
   let acc = 0;
   for (const [s, e] of ranges.slice(0, -1)) { acc += e - s; cuts.push(acc); }
   if (!cuts.length) return '';
   const env = cuts.reduce((ex, c) => `min(${ex},abs(t-${c.toFixed(4)})/0.01)`, '1');
-  return `,aformat=channel_layouts=mono,aeval=exprs='val(0)*${env}':channel_layout=mono`;
+  const lay = stereo ? 'stereo' : 'mono';
+  return `,aformat=channel_layouts=${lay},aeval=exprs='val(ch)*${env}':channel_layout=${lay}`;
 }
 
 // ---------- מסך שעוקב אחרי העכבר (פריסת "אני + מסך") ----------
@@ -320,13 +321,18 @@ async function renderReel({ screen, camera, ranges, captions, title, layout, out
   }
   g.push(`[${bar ? 'base2' : 'base'}]ass=filename='${ff.fp(ass)}':fontsdir='${ff.fp(FONTS)}',format=yuv420p[v]`);
   const fx = await audio.chain(screen, expr, { I: -14, TP: -1.5, LRA: 7 });
-  g.push(`[0:a]aselect='${expr}',asetpts=N/SR/TB${cutFades(ranges)},${fx},afade=t=in:d=0.05,pan=stereo|c0=c0|c1=c0[a]`);
+  // סאונד המחשב (אם הוקלט בהקלטת המסך) – מתערבב אחרי ניקוי הקול, עם אותם מעברים רכים בחיתוכים
+  const sys = audio.sysFile(screen);
+  const sysIdx = layout !== 'screen' ? 2 : 1;
+  const mix = sys ? await audio.sysMix(sys, expr, -14, sysIdx, 'vo', 'a', cutFades(ranges, true)) : null;
+  g.push(`[0:a]aselect='${expr}',asetpts=N/SR/TB${cutFades(ranges)},${fx},afade=t=in:d=0.05,pan=stereo|c0=c0|c1=c0[${mix ? 'vo' : 'a'}]`);
+  if (mix) g.push(...mix);
   const script = path.join(tmp, 'graph.txt');
   fs.writeFileSync(script, g.join(';\n'));
 
   try {
     await ff.encodeWithFallback((enc) => [
-      '-i', screen, ...(layout !== 'screen' ? ['-i', camera] : []),
+      '-i', screen, ...(layout !== 'screen' ? ['-i', camera] : []), ...(mix ? ['-i', sys] : []),
       '-filter_complex_script', script, '-map', '[v]', '-map', '[a]',
       ...enc, '-r', '30', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out,
     ], { total, onProgress });
